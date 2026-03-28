@@ -74,6 +74,9 @@ public class DeviceDetailFragment extends DialogFragment {
 
     private TextView dnsOwner;
     private TextView dnsModel;
+    private TextView dnsSerial;
+    private TextView dnsStatus;
+    private TextView dnsFqdn;
 
     private TextView manifestMessageCount;
     private TextView manifestMessageTypes;
@@ -210,8 +213,11 @@ public class DeviceDetailFragment extends DialogFragment {
 
         model.dns.observe(getViewLifecycleOwner(), dns -> {
             if (dns == null) return;
-
-            dnsModel.setText(dns.getAbbr());
+            dnsOwner.setText(dns.getManufacturer());
+            dnsModel.setText(dns.getModel());
+            dnsSerial.setText(dns.getSerialNumber());
+            dnsStatus.setText(dns.getStatus());
+            dnsFqdn.setText(dns.getFqdn());
         });
 
         model.manifest.observe(getViewLifecycleOwner(), manifest -> {
@@ -338,6 +344,9 @@ public class DeviceDetailFragment extends DialogFragment {
 
         dnsOwner = view.findViewById(R.id.dnsOwner);
         dnsModel = view.findViewById(R.id.dnsModel);
+        dnsSerial = view.findViewById(R.id.dnsSerial);
+        dnsStatus = view.findViewById(R.id.dnsStatus);
+        dnsFqdn = view.findViewById(R.id.dnsFqdn);
 
         manifestMessageCount = view.findViewById(R.id.manifestMessageCount);
         manifestMessageTypes = view.findViewById(R.id.manifestMessageTypes);

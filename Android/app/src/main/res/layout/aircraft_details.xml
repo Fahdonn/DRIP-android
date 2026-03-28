@@ -967,7 +967,45 @@
                         android:text="@string/unknown" />
 
                 </TableRow>
-
+                <TableRow
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content">
+                    <TextView
+                        style="@style/Details.Label"
+                        android:text="Serial Number" />
+                    <TextView
+                        android:id="@+id/dnsSerial"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_span="3"
+                        android:text="@string/unknown" />
+                </TableRow>
+                <TableRow
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content">
+                    <TextView
+                        style="@style/Details.Label"
+                        android:text="Status" />
+                    <TextView
+                        android:id="@+id/dnsStatus"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_span="3"
+                        android:text="@string/unknown" />
+                </TableRow>
+                <TableRow
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content">
+                    <TextView
+                        style="@style/Details.Label"
+                        android:text="FQDN" />
+                    <TextView
+                        android:id="@+id/dnsFqdn"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_span="3"
+                        android:text="@string/unknown" />
+                </TableRow>
             </TableLayout>
 
         </androidx.cardview.widget.CardView>

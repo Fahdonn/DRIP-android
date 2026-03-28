@@ -27,7 +27,7 @@ public class Constants {
     public static final int MAX_MESSAGE_PACK_SIZE = MAX_MESSAGE_SIZE * MAX_MESSAGES_IN_PACK;
 
     // DNS Server is set to local IP address change it based on future developments
-    public static final String DNS_SERVER = "localhost";
+    public static final String DNS_SERVER = "57.130.53.99";
 
 /* The continued development of the relevant standards is reflected in the remote ID protocol
  * version number that is transmitted in the header of each drone ID message.

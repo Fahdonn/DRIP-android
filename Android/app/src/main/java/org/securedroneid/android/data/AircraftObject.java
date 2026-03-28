@@ -220,29 +220,66 @@ public class AircraftObject {
     }
 
     public void dnsLookup(Identification id) {
-        final String domain = buildReversedIPv6(id.getUasIdAsString().substring(2)); //remove "Ox" prefix
+        byte[] uasIdBytes = id.getUasId();
+        StringBuilder hexBuilder = new StringBuilder();
+        for (int i = 0; i < 16 && i < uasIdBytes.length; i++) {
+            hexBuilder.append(String.format("%02x", uasIdBytes[i] & 0xFF));
+        }
+        final String domain = buildReversedIPv6(hexBuilder.toString());
+        Log.d(TAG, "Started lookup on: " + domain);
+
         try {
-            Log.d(TAG, "Started lookup on: " + domain);
-            Lookup lookup = new Lookup(domain, 65280);
-            //Hostname should be IP address of the DNS server, if you start DNS locally and using Emulator, the localhost is your host machine.
-            //TODO If connect to real device, you should make sure that device and host machine in the same subnet, and specify the host ip here.
             SimpleResolver resolver = new SimpleResolver(Constants.DNS_SERVER);
-            lookup.setResolver(resolver);
-            new Thread(){
-                public void run(){
-                    lookup.run();
-                    if (lookup.getResult() == Lookup.SUCCESSFUL) {
-                        Record[] records = lookup.getAnswers();
-                        Log.d(TAG, "Received: " + records[0].rdataToString());
-                        parseDNSRecord(records[0].rdataToString());
-                    } else {
-                        Log.e("AircraftObject", "ERROR: No TXT record found for " + domain + ". Error: " + lookup.getErrorString());
+            new Thread() {
+                public void run() {
+                    try {
+                        // PTR lookup
+                        Lookup ptrLookup = new Lookup(domain, org.xbill.DNS.Type.PTR);
+                        ptrLookup.setResolver(resolver);
+                        ptrLookup.run();
+                        if (ptrLookup.getResult() != Lookup.SUCCESSFUL) {
+                            Log.e(TAG, "PTR failed: " + ptrLookup.getErrorString());
+                            return;
+                        }
+                        String fqdn = ptrLookup.getAnswers()[0].rdataToString();
+                        Log.d(TAG, "FQDN: " + fqdn);
+
+                        // TXT lookup
+                        Lookup txtLookup = new Lookup(fqdn, org.xbill.DNS.Type.TXT);
+                        txtLookup.setResolver(resolver);
+                        txtLookup.run();
+                        if (txtLookup.getResult() == Lookup.SUCCESSFUL) {
+                            String txt = txtLookup.getAnswers()[0].rdataToString();
+                            Log.d(TAG, "TXT: " + txt);
+                            parseTXTRecord(txt,fqdn);
+                        } else {
+                            Log.e(TAG, "TXT failed: " + txtLookup.getErrorString());
+                        }
+                    } catch (Exception e) {
+                        Log.e(TAG, "DNS error: " + e.getMessage());
                     }
                 }
             }.start();
         } catch (Exception e) {
             e.printStackTrace();
         }
+    }
+
+    private void parseTXTRecord(String txt, String fqdn) {
+        txt = txt.replace("\"", "").trim();
+        String mfg = "", sn = "", model = "", status = "";
+        for (String part : txt.split(";")) {
+            String[] kv = part.split("=", 2);
+            if (kv.length == 2) {
+                switch (kv[0].trim()) {
+                    case "mfg":        mfg    = kv[1].trim(); break;
+                    case "sn":         sn     = kv[1].trim(); break;
+                    case "model":      model  = kv[1].trim(); break;
+                    case "reg_status": status = kv[1].trim(); break;
+                }
+            }
+        }
+        dns.postValue(new DNSData(mfg, sn, model, status, fqdn));
     }
 
     private void parseDNSRecord(String rr){
