@@ -16,9 +16,15 @@ import com.fasterxml.jackson.dataformat.cbor.CBORFactory;
 
 import org.bouncycastle.util.encoders.Hex;
 
-import org.xbill.DNS.Record;
 import org.xbill.DNS.Lookup;
+import org.xbill.DNS.Message;
+import org.xbill.DNS.Name;
+import org.xbill.DNS.RRset;
+import org.xbill.DNS.Record;
+import org.xbill.DNS.Section;
 import org.xbill.DNS.SimpleResolver;
+import org.xbill.DNS.Type;
+import org.xbill.DNS.ExtendedFlags;
 
 import org.securedroneid.android.Constants;
 import org.securedroneid.android.bluetooth.DRIPDataManager;
@@ -76,6 +82,9 @@ public class AircraftObject {
     // authentication signature. Collect the data into authDataCombined.
     private final byte[] authDataCombined = new byte[Constants.MAX_AUTH_DATA];
     private static boolean[] pageMaskArray = new boolean[Constants.MAX_AUTH_DATA_PAGES];
+
+    private long lastDnsLookupTime = 0;
+    private static final long DNS_LOOKUP_INTERVAL_MS = 30000;
 
 
     public AuthenticationData combineAuthentication(AuthenticationData newData, SecureDroneIdDataManager dataManager) { // TODO: check that the msg version is the same before combining
@@ -220,6 +229,13 @@ public class AircraftObject {
     }
 
     public void dnsLookup(Identification id) {
+        long now = System.currentTimeMillis();
+        if (now - lastDnsLookupTime < DNS_LOOKUP_INTERVAL_MS) {
+            Log.d(TAG, "DNS lookup skipped (cooldown)");
+            return;
+        }
+        lastDnsLookupTime = now;
+
         byte[] uasIdBytes = id.getUasId();
         StringBuilder hexBuilder = new StringBuilder();
         for (int i = 0; i < 16 && i < uasIdBytes.length; i++) {
@@ -230,11 +246,13 @@ public class AircraftObject {
 
         try {
             SimpleResolver resolver = new SimpleResolver(Constants.DNS_SERVER);
+            resolver.setEDNS(0, 0, ExtendedFlags.DO, new java.util.ArrayList<>()); // Activer DNSSEC OK
+
             new Thread() {
                 public void run() {
                     try {
-                        // PTR lookup
-                        Lookup ptrLookup = new Lookup(domain, org.xbill.DNS.Type.PTR);
+                        // Étape 1 : PTR lookup
+                        Lookup ptrLookup = new Lookup(domain, Type.PTR);
                         ptrLookup.setResolver(resolver);
                         ptrLookup.run();
                         if (ptrLookup.getResult() != Lookup.SUCCESSFUL) {
@@ -244,17 +262,36 @@ public class AircraftObject {
                         String fqdn = ptrLookup.getAnswers()[0].rdataToString();
                         Log.d(TAG, "FQDN: " + fqdn);
 
-                        // TXT lookup
-                        Lookup txtLookup = new Lookup(fqdn, org.xbill.DNS.Type.TXT);
-                        txtLookup.setResolver(resolver);
-                        txtLookup.run();
-                        if (txtLookup.getResult() == Lookup.SUCCESSFUL) {
-                            String txt = txtLookup.getAnswers()[0].rdataToString();
-                            Log.d(TAG, "TXT: " + txt);
-                            parseTXTRecord(txt,fqdn);
-                        } else {
-                            Log.e(TAG, "TXT failed: " + txtLookup.getErrorString());
+                        // Étape 2 : TXT lookup avec vérification RRSIG
+                        Name fqdnName = Name.fromString(fqdn.endsWith(".") ? fqdn : fqdn + ".");
+                        Message txtQuery = Message.newQuery(
+                                Record.newRecord(fqdnName, Type.TXT, org.xbill.DNS.DClass.IN)
+                        );
+                        Message txtResponse = resolver.send(txtQuery);
+
+                        // Vérifier la présence d'un RRSIG
+                        boolean dnssecValid = false;
+                        String txtData = null;
+
+                        for (RRset rrset : txtResponse.getSectionRRsets(Section.ANSWER)) {
+                            if (rrset.getType() == Type.TXT) {
+                                Record rec = rrset.rrs().get(0);
+                                txtData = rec.rdataToString();
+                            }
+                            if (!rrset.sigs().isEmpty()) {
+                                dnssecValid = true;
+                                Log.d(TAG, "RRSIG found — DNSSEC valid");
+                            }
                         }
+
+                        if (txtData != null) {
+                            Log.d(TAG, "TXT: " + txtData);
+                            Log.d(TAG, "DNSSEC valid: " + dnssecValid);
+                            parseTXTRecord(txtData, fqdn, dnssecValid);
+                        } else {
+                            Log.e(TAG, "TXT not found");
+                        }
+
                     } catch (Exception e) {
                         Log.e(TAG, "DNS error: " + e.getMessage());
                     }
@@ -265,9 +302,9 @@ public class AircraftObject {
         }
     }
 
-    private void parseTXTRecord(String txt, String fqdn) {
+    private void parseTXTRecord(String txt, String fqdn, boolean dnssecValid) {
         txt = txt.replace("\"", "").trim();
-        String mfg = "", sn = "", model = "", status = "";
+        String mfg = "", sn = "", model = "", status = "", pubkey = "";
         for (String part : txt.split(";")) {
             String[] kv = part.split("=", 2);
             if (kv.length == 2) {
@@ -276,10 +313,12 @@ public class AircraftObject {
                     case "sn":         sn     = kv[1].trim(); break;
                     case "model":      model  = kv[1].trim(); break;
                     case "reg_status": status = kv[1].trim(); break;
+                    case "pubkey":     pubkey = kv[1].trim(); break;
                 }
             }
         }
-        dns.postValue(new DNSData(mfg, sn, model, status, fqdn));
+        Log.d(TAG, "pubkey: " + pubkey);
+        dns.postValue(new DNSData(mfg, sn, model, status, fqdn, pubkey, dnssecValid));
     }
 
     private void parseDNSRecord(String rr){

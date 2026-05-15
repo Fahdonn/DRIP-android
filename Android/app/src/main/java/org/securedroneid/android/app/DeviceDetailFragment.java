@@ -217,7 +217,15 @@ public class DeviceDetailFragment extends DialogFragment {
             dnsModel.setText(dns.getModel());
             dnsSerial.setText(dns.getSerialNumber());
             dnsStatus.setText(dns.getStatus());
-            dnsFqdn.setText(dns.getFqdn());
+
+            // FQDN avec indicateur DNSSEC
+            if (dns.isDnssecValid()) {
+                dnsFqdn.setTextColor(android.graphics.Color.parseColor("#4CAF50")); // vert
+                dnsFqdn.setText("✓ " + dns.getFqdn());
+            } else {
+                dnsFqdn.setTextColor(android.graphics.Color.parseColor("#F44336")); // rouge
+                dnsFqdn.setText("✗ " + dns.getFqdn());
+            }
         });
 
         model.manifest.observe(getViewLifecycleOwner(), manifest -> {
