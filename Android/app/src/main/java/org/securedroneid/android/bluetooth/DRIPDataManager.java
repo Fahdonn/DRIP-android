@@ -70,20 +70,28 @@ public class DRIPDataManager {
         }
     }
 
-    public static void handleSAMMessage(ByteBuffer SAMMessageData, AircraftObject ac, AuthenticationData auth, SecureDroneIdDataManager dataManager) {
-        Log.d(TAG, "Started handling SAM");
+    public static void handleSAMMessage(ByteBuffer SAMMessageData, AircraftObject ac,
+                                        AuthenticationData auth,
+                                        SecureDroneIdDataManager dataManager) {
+
+        // ── Log d'entrée obligatoire ─────────────────────────────────────────
+        Log.d(TAG, "▶ handleSAMMessage appelé, bytes restants=" + SAMMessageData.remaining());
+
         if (SAMMessageData.remaining() == 0) {
-            Log.e(TAG, "SAM Message is empty");
+            Log.e(TAG, "SAM Message vide — abandon");
             return;
         }
 
         byte type_int = SAMMessageData.get();
-        SAMType type = SAMType.fromId(type_int);
+        Log.d(TAG, "  Type byte reçu = " + type_int);
 
+        SAMType type = SAMType.fromId(type_int);
         if (type == null) {
-            Log.e(TAG, "SAM Type is null (" + type_int + ")");
+            Log.e(TAG, "Type SAM inconnu (" + type_int + ") — vérifier le drone émetteur");
             return;
         }
+
+        Log.d(TAG, "  SAMType identifié : " + type.name());
 
         switch (type) {
             case Link:
@@ -94,6 +102,7 @@ public class DRIPDataManager {
                 handleEndorsementStructure(SAMMessageData, type, ac, auth, dataManager);
                 break;
             default:
+                Log.w(TAG, "Type SAM non géré : " + type.name());
         }
     }
 
@@ -122,51 +131,71 @@ public class DRIPDataManager {
         }
     }
 
+    // ── handleLink avec logs ─────────────────────────────────────────────────────
     private static void handleLink(ByteBuffer linkData, AuthenticationData auth, AircraftObject ac) {
+        Log.d(TAG, "  handleLink → bytes restants=" + linkData.remaining());
+
         DRIPLinkObject dripLinkObject = new DRIPLinkObject(linkData);
+
+        Log.d(TAG, "  childDET = " + bytesToHex(dripLinkObject.childDET, 0, 16));
+        Log.d(TAG, "  childHI  = " + bytesToHex(dripLinkObject.childHI,  0, 32));
 
         dripLinkObject.verifySignature(dripLinkObject.childHI);
 
-        if (dripLinkObject.isVerified) {
-            Log.i(TAG, "✅ Signature Link Bluetooth valide.");
-
-            if (verifyDETHashLocal(dripLinkObject.childDET, dripLinkObject.childHI)) {
-                Log.i(TAG, "✅ Auto-certification : Le DET correspond à la clé publique.");
-
-                ac.setPublicKey(dripLinkObject.childHI);
-                recursivelyProcessingLinks(dripLinkObject, ac, auth);
-            } else {
-                Log.e(TAG, "❌ Alerte : Le DET reçu ne correspond pas à la clé publique (Hash mismatch).");
-            }
-        } else {
-            Log.e(TAG, "❌ Alerte : Signature de la trame Link invalide.");
+        if (!dripLinkObject.isVerified) {
+            Log.e(TAG, "❌ Signature Link invalide — vérifier clé privée drone");
+            return;
         }
+        Log.i(TAG, "✅ Signature Link valide");
+
+        if (!verifyDETHashLocal(dripLinkObject.childDET, dripLinkObject.childHI)) {
+            Log.e(TAG, "❌ Hash DET invalide — régénérer DET avec cSHAKE128+HHIT");
+            return;
+        }
+        Log.i(TAG, "✅ Auto-certification DET valide");
+
+        ac.setPublicKey(dripLinkObject.childHI);
+        recursivelyProcessingLinks(dripLinkObject, ac, auth);
     }
 
-    private static boolean verifyDETHashLocal(byte[] childDET, byte[] childHI) {
+    // ── verifyDETHashLocal — cSHAKE128 avec S="HHIT" ────────────────────────────
+    public static boolean verifyDETHashLocal(byte[] childDET, byte[] childHI) {
         try {
+            Log.d(TAG, "  verifyDETHashLocal → DET[0:8]=" + bytesToHex(childDET, 0, 8));
+            Log.d(TAG, "  verifyDETHashLocal → HI=" + bytesToHex(childHI, 0, childHI.length));
+
+            // Upper 64 bits = les 8 premiers octets de la DET
             byte[] upper64 = new byte[8];
             System.arraycopy(childDET, 0, upper64, 0, 8);
 
-            byte[] cShakeInput = new byte[40]; // 8 (upper64) + 32 (childHI)
-            System.arraycopy(upper64, 0, cShakeInput, 0, 8);
-            System.arraycopy(childHI, 0, cShakeInput, 8, 32);
+            // Input = upper64 (8 bytes) + HOST_ID (32 bytes)
+            byte[] cShakeInput = new byte[40];
+            System.arraycopy(upper64,  0, cShakeInput, 0, 8);
+            System.arraycopy(childHI,  0, cShakeInput, 8, 32);
 
+            // ✅ cSHAKE128 : N="" (fonction name), S="HHIT" (customization)
             byte[] N = new byte[0];
-            byte[] S = "HHIT".getBytes();
+            byte[] S = "HHIT".getBytes("UTF-8");
 
             CSHAKEDigest cShake = new CSHAKEDigest(128, N, S);
             cShake.update(cShakeInput, 0, cShakeInput.length);
 
             byte[] recomputedHash = new byte[8];
-            cShake.doFinal(recomputedHash, 0);
+            cShake.doFinal(recomputedHash, 0, 8);
 
+            // Hash embarqué = les 8 derniers octets de la DET (lower 64 bits)
             byte[] embeddedHash = new byte[8];
             System.arraycopy(childDET, 8, embeddedHash, 0, 8);
 
-            return Arrays.equals(recomputedHash, embeddedHash);
+            Log.d(TAG, "  Hash recomputed : " + bytesToHex(recomputedHash, 0, 8));
+            Log.d(TAG, "  Hash embedded   : " + bytesToHex(embeddedHash,   0, 8));
+
+            boolean match = Arrays.equals(recomputedHash, embeddedHash);
+            Log.i(TAG, match ? "✅ Hash DET valide" : "❌ Hash DET invalide");
+            return match;
+
         } catch (Exception e) {
-            Log.e(TAG, "Erreur calcul cSHAKE: " + e.getMessage());
+            Log.e(TAG, "Erreur cSHAKE : " + e.getMessage(), e);
             return false;
         }
     }
@@ -357,5 +386,14 @@ public class DRIPDataManager {
         Timestamp now = new Timestamp(System.currentTimeMillis());
 
         return !VNB.after(now) && !VNA.before(now);
+    }
+
+    // ── Utilitaire hex ───────────────────────────────────────────────────────────
+    private static String bytesToHex(byte[] bytes, int offset, int length) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = offset; i < offset + length && i < bytes.length; i++) {
+            sb.append(String.format("%02x", bytes[i]));
+        }
+        return sb.toString();
     }
 }
