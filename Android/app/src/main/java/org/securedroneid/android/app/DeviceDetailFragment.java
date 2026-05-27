@@ -116,6 +116,8 @@ public class DeviceDetailFragment extends DialogFragment {
     private TextView operatorIdType;
     private TextView operatorId;
     private ImageView operatorVerified;
+    private TextView dnsDnssec;
+    private TextView dnsHashValid;
 
     static DeviceDetailFragment newInstance() {
         return new DeviceDetailFragment();
@@ -226,6 +228,18 @@ public class DeviceDetailFragment extends DialogFragment {
                 dnsFqdn.setTextColor(android.graphics.Color.parseColor("#F44336")); // rouge
                 dnsFqdn.setText("✗ " + dns.getFqdn());
             }
+            // DNSSEC
+            dnsDnssec.setText(dns.isDnssecValid() ? "✅ Valide" : "❌ Non valide");
+            dnsDnssec.setTextColor(dns.isDnssecValid()
+                    ? android.graphics.Color.parseColor("#4CAF50")
+                    : android.graphics.Color.parseColor("#F44336"));
+            // Hash DET
+            dnsHashValid.setText(dns.isHashValid()
+                    ? "✅ Clé publique correspond au DET"
+                    : "❌ Hash DET invalide");
+            dnsHashValid.setTextColor(dns.isHashValid()
+                    ? android.graphics.Color.parseColor("#4CAF50")
+                    : android.graphics.Color.parseColor("#F44336"));
         });
 
         model.manifest.observe(getViewLifecycleOwner(), manifest -> {
@@ -253,6 +267,10 @@ public class DeviceDetailFragment extends DialogFragment {
 
         model.authentication.observe(getViewLifecycleOwner(), authenticationData -> {
             if (authenticationData == null) return;
+
+            Log.d(TAG, "Auth reçue — type=" + authenticationData.getAuthType()
+                    + " length=" + authenticationData.getAuthLength()
+                    + " lastPage=" + authenticationData.getAuthLastPageIndex());
 
             Resources res = getResources();
             receiveTime.setText(authenticationData.getTimestampAsString());
@@ -355,6 +373,8 @@ public class DeviceDetailFragment extends DialogFragment {
         dnsSerial = view.findViewById(R.id.dnsSerial);
         dnsStatus = view.findViewById(R.id.dnsStatus);
         dnsFqdn = view.findViewById(R.id.dnsFqdn);
+        dnsDnssec   = view.findViewById(R.id.dnsDnssec);
+        dnsHashValid = view.findViewById(R.id.dnsHashValid);
 
         manifestMessageCount = view.findViewById(R.id.manifestMessageCount);
         manifestMessageTypes = view.findViewById(R.id.manifestMessageTypes);

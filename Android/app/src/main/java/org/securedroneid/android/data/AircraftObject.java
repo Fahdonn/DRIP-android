@@ -83,7 +83,6 @@ public class AircraftObject {
     private final byte[] authDataCombined = new byte[Constants.MAX_AUTH_DATA];
     private static boolean[] pageMaskArray = new boolean[Constants.MAX_AUTH_DATA_PAGES];
 
-    boolean hashOk = false;
     private long lastDnsLookupTime = 0;
     private static final long DNS_LOOKUP_INTERVAL_MS = 30000;
 
@@ -320,27 +319,24 @@ public class AircraftObject {
         }
         Log.d(TAG, "pubkey: " + pubkey);
 
-        // ── Décoder et vérifier la clé publique ──────────────────────────────
+        boolean hashOk = false;  // ← déclaré ICI, local à la méthode
+
         if (!pubkey.isEmpty()) {
             try {
                 byte[] pubKeyBytes = android.util.Base64.decode(
                         pubkey, android.util.Base64.DEFAULT);
                 Log.d(TAG, "Clé publique décodée : " + pubKeyBytes.length + " bytes");
-
-                // Injecter dans l'objet (utilisée par handleLink/handleSAM)
                 setPublicKey(pubKeyBytes);
 
-                // Récupérer le DET depuis BasicID
                 byte[] detBytes = getDETBytes();
                 if (detBytes != null) {
-                    boolean hashOk = DRIPDataManager.verifyDETHashLocal(detBytes, pubKeyBytes);
+                    hashOk = DRIPDataManager.verifyDETHashLocal(detBytes, pubKeyBytes);
                     Log.i(TAG, hashOk
                             ? "✅ Hash DET vérifié — clé DNS correspond au DET"
                             : "❌ Hash DET invalide — clé DNS ne correspond PAS au DET");
                 } else {
                     Log.e(TAG, "DET introuvable dans BasicID");
                 }
-
             } catch (Exception e) {
                 Log.e(TAG, "Erreur décodage pubkey base64 : " + e.getMessage());
             }
@@ -348,8 +344,7 @@ public class AircraftObject {
             Log.e(TAG, "Aucune pubkey dans le TXT DNS");
         }
 
-        // ── Poster DNSData avec le constructeur existant ──────────────────────
-        // Remplacer la ligne dns.postValue(...) existante par :
+        // ✅ hashOk local utilisé ici — plus de shadowing
         dns.postValue(new DNSData(mfg, sn, model, status, fqdn, pubkey, dnssecValid, hashOk));
     }
 

@@ -79,7 +79,7 @@ public class AuthenticationData extends MessageData {
         this.authDataPage = authDataPage;
     }
 
-    int getAuthLastPageIndex() { return authLastPageIndex; }
+    public int getAuthLastPageIndex() { return authLastPageIndex; }
     public String getAuthLastPageIndexAsString() {
         return String.format(Locale.US,"%d pages", authLastPageIndex);
     }
@@ -91,7 +91,7 @@ public class AuthenticationData extends MessageData {
         this.authLastPageIndex = authLastPageIndex;
     }
 
-    int getAuthLength() { return authLength; }
+    public int getAuthLength() { return authLength; }
     public String getAuthLengthAsString() {
         return String.format(Locale.US,"%d bytes", authLength);
     }

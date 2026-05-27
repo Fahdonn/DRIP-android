@@ -17,10 +17,11 @@ public class Link extends MessageData{
     }
 
     public String getPublicKeyAsString() {
+        if (publicKey == null) return "N/A";
         StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < publicKey.length; i++) {
-            sb.append(String.format("%02X ", publicKey[i]));
+        for (byte b : publicKey) {
+            sb.append(String.format("%02X ", b));
         }
-        return sb.toString();
+        return sb.toString().trim();
     }
 }
