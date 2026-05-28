@@ -117,6 +117,11 @@ public class AircraftObject {
         currData.setAuthTimestamp(authTimestampSave);
         currData.setAuthData(authDataCombined);
 
+        Log.d("CombineAuth", "Page reçue = " + newData.getAuthDataPage()
+                + " | lastPageIndex attendu = " + authLastPageIndexSave
+                + " | Type = " + currData.getAuthType()
+                + " | Longueur totale = " + authLengthSave);
+
         if (authLastPageIndexSave == newData.getAuthDataPage() && currData.getAuthType() == AuthenticationData.AuthTypeEnum.Specific_Authentication){
 
             int nonFECPages = (authLengthSave - Constants.MAX_AUTH_PAGE_ZERO_SIZE) / Constants.MAX_AUTH_PAGE_NON_ZERO_SIZE;

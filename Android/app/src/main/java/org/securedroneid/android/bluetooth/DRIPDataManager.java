@@ -110,10 +110,15 @@ public class DRIPDataManager {
         if (ac.isDET(verifiedLink.childDET)) {
             Log.d(TAG, "All link message has been verified");
             Link link = new Link();
-            link.setPublicKey(verifiedLink.parentHI);
+
+            // On passe la clé publique du drone à l'objet Link
+            link.setPublicKey(verifiedLink.childHI);
+
             link.setMsgCounter(auth.getMsgCounter());
             link.setTimestamp(auth.getTimestamp());
+
             ac.link.postValue(link);
+
             ac.setPublicKey(verifiedLink.childHI);
             return;
         }
