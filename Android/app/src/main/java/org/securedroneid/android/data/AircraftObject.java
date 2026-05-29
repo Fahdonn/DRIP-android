@@ -330,23 +330,35 @@ public class AircraftObject {
             try {
                 byte[] pubKeyBytes = android.util.Base64.decode(
                         pubkey, android.util.Base64.DEFAULT);
-                Log.d(TAG, "Decoded public key : " + pubKeyBytes.length + " bytes");
+                Log.d(TAG, "Decoded public key: " + pubKeyBytes.length + " bytes");
+
+                if (pubKeyBytes.length != 32) {
+                    Log.e(TAG, "Invalid DNS public key: " + pubKeyBytes.length
+                            + " bytes (expected 32)");
+                    dns.postValue(new DNSData(mfg, sn, model, status, fqdn, pubkey,
+                            dnssecValid, false));
+                    return;
+                }
+
                 setPublicKey(pubKeyBytes);
 
                 byte[] detBytes = getDETBytes();
                 if (detBytes != null) {
                     hashOk = DRIPDataManager.verifyDETHashLocal(detBytes, pubKeyBytes);
-                    Log.i(TAG, hashOk
-                            ? "DET hash verified — DNS key matches DET"
-                            : "DET hash invalid — DNS key does NOT match DET");
+                    if (hashOk) {
+                        Log.i(TAG, "DET hash verified - DNS key matches DET");
+                    } else {
+                        Log.e(TAG, "DET hash mismatch - DNS key does not match DET");
+                    }
                 } else {
                     Log.e(TAG, "DET not found in BasicID");
                 }
+
             } catch (Exception e) {
-                Log.e(TAG, "Base64 pubkey decoding error : " + e.getMessage());
+                Log.e(TAG, "Error decoding base64 public key: " + e.getMessage());
             }
         } else {
-            Log.e(TAG, "No pubkey in TXT record");
+            Log.e(TAG, "No public key found in DNS TXT record");
         }
 
         dns.postValue(new DNSData(mfg, sn, model, status, fqdn, pubkey, dnssecValid, hashOk));

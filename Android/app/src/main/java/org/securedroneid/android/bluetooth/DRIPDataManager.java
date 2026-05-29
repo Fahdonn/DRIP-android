@@ -106,19 +106,16 @@ public class DRIPDataManager {
         }
     }
 
-    private static void recursivelyProcessingLinks(DRIPLinkObject verifiedLink, AircraftObject ac, AuthenticationData auth) {
+    private static void recursivelyProcessingLinks(DRIPLinkObject verifiedLink,
+                                                   AircraftObject ac,
+                                                   AuthenticationData auth) {
         if (ac.isDET(verifiedLink.childDET)) {
-            Log.d(TAG, "All link message has been verified");
+            Log.d(TAG, "All link messages verified");
             Link link = new Link();
-
-            // Pass the drone's public key to the Link object
             link.setPublicKey(verifiedLink.childHI);
-
             link.setMsgCounter(auth.getMsgCounter());
             link.setTimestamp(auth.getTimestamp());
-
             ac.link.postValue(link);
-
             ac.setPublicKey(verifiedLink.childHI);
             return;
         }
@@ -138,7 +135,7 @@ public class DRIPDataManager {
 
     // ── handleLink avec logs ─────────────────────────────────────────────────────
     private static void handleLink(ByteBuffer linkData, AuthenticationData auth, AircraftObject ac) {
-        Log.d(TAG, "  handleLink → remaining bytes =" + linkData.remaining());
+        Log.d(TAG, "  handleLink -> remaining bytes = " + linkData.remaining());
 
         DRIPLinkObject dripLinkObject = new DRIPLinkObject(linkData);
 
@@ -148,13 +145,13 @@ public class DRIPDataManager {
         dripLinkObject.verifySignature(dripLinkObject.childHI);
 
         if (!dripLinkObject.isVerified) {
-            Log.e(TAG, "Invalid Signature Link — verify drone's private key");
+            Log.e(TAG, "Invalid Link signature - check drone private key");
             return;
         }
-        Log.i(TAG, "Valid Signature Link");
+        Log.i(TAG, "Valid Link signature");
 
         if (!verifyDETHashLocal(dripLinkObject.childDET, dripLinkObject.childHI)) {
-            Log.e(TAG, "Invalid DET hash — regenerate DET with cSHAKE128+HHIT");
+            Log.e(TAG, "Invalid DET hash - regenerate DET with cSHAKE128+HHIT");
             return;
         }
         Log.i(TAG, "Valid DET self-certification");
@@ -166,41 +163,43 @@ public class DRIPDataManager {
     // verifyDETHashLocal - cSHAKE128 with S="HHIT"
     public static boolean verifyDETHashLocal(byte[] childDET, byte[] childHI) {
         try {
-            Log.d(TAG, "  verifyDETHashLocal → DET[0:8]=" + bytesToHex(childDET, 0, 8));
-            Log.d(TAG, "  verifyDETHashLocal → HI=" + bytesToHex(childHI, 0, childHI.length));
+            if (childHI == null || childHI.length != 32) {
+                Log.e(TAG, "Invalid public key: "
+                        + (childHI == null ? "null" : childHI.length)
+                        + " bytes (expected 32 - tampered DNS record?)");
+                return false;
+            }
 
-            // Upper 64 bits = les 8 premiers octets de la DET
             byte[] upper64 = new byte[8];
             System.arraycopy(childDET, 0, upper64, 0, 8);
 
-            // Input = upper64 (8 bytes) + HOST_ID (32 bytes)
             byte[] cShakeInput = new byte[40];
-            System.arraycopy(upper64,  0, cShakeInput, 0, 8);
-            System.arraycopy(childHI,  0, cShakeInput, 8, 32);
+            System.arraycopy(upper64, 0, cShakeInput, 0,  8);
+            System.arraycopy(childHI, 0, cShakeInput, 8, 32);
 
-            // cSHAKE128 : N="" (fonction name), S="HHIT" (customization)
-            byte[] N = new byte[0];
-            byte[] S = "HHIT".getBytes("UTF-8");
-
-            CSHAKEDigest cShake = new CSHAKEDigest(128, N, S);
+            CSHAKEDigest cShake = new CSHAKEDigest(128,
+                    new byte[0], "HHIT".getBytes("UTF-8"));
             cShake.update(cShakeInput, 0, cShakeInput.length);
 
-            byte[] recomputedHash = new byte[8];
-            cShake.doFinal(recomputedHash, 0, 8);
+            byte[] recomputed = new byte[8];
+            cShake.doFinal(recomputed, 0, 8);
 
-            // Embedded hash = the last 8 bytes of the DET (lower 64 bits)
-            byte[] embeddedHash = new byte[8];
-            System.arraycopy(childDET, 8, embeddedHash, 0, 8);
+            byte[] embedded = new byte[8];
+            System.arraycopy(childDET, 8, embedded, 0, 8);
 
-            Log.d(TAG, "  Hash recomputed : " + bytesToHex(recomputedHash, 0, 8));
-            Log.d(TAG, "  Hash embedded   : " + bytesToHex(embeddedHash,   0, 8));
+            Log.d(TAG, "Hash recomputed : " + bytesToHex(recomputed, 0, 8));
+            Log.d(TAG, "Hash embedded   : " + bytesToHex(embedded,   0, 8));
 
-            boolean match = Arrays.equals(recomputedHash, embeddedHash);
-            Log.i(TAG, match ? "Valid DET hash" : "Invalid DET hash");
+            boolean match = Arrays.equals(recomputed, embedded);
+            if (match) {
+                Log.i(TAG, "DET hash valid");
+            } else {
+                Log.e(TAG, "DET hash mismatch - DNS public key does not match DET");
+            }
             return match;
 
         } catch (Exception e) {
-            Log.e(TAG, "CSHAKE error : " + e.getMessage(), e);
+            Log.e(TAG, "Error in verifyDETHashLocal: " + e.getMessage(), e);
             return false;
         }
     }
