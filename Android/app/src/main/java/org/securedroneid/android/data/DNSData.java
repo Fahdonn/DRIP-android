@@ -23,13 +23,13 @@ public class DNSData {
         this.hashValid    = false;
     }
 
-    // Constructeur sans hashValid — conservé pour compatibilité
+    // Constructor sans hashValid — conserved for compatibilty
     public DNSData(String manufacturer, String serialNumber, String model,
                    String status, String fqdn, String publicKey, boolean dnssecValid) {
         this(manufacturer, serialNumber, model, status, fqdn, publicKey, dnssecValid, false);
     }
 
-    // Constructeur complet
+    // Complete constructor
     public DNSData(String manufacturer, String serialNumber, String model,
                    String status, String fqdn, String publicKey,
                    boolean dnssecValid, boolean hashValid) {
@@ -40,7 +40,7 @@ public class DNSData {
         this.fqdn         = fqdn;
         this.publicKey    = publicKey;
         this.dnssecValid  = dnssecValid;
-        this.hashValid    = hashValid;  // ← assigné
+        this.hashValid    = hashValid;
         this.abbr         = serialNumber;
     }
 

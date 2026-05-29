@@ -74,24 +74,24 @@ public class DRIPDataManager {
                                         AuthenticationData auth,
                                         SecureDroneIdDataManager dataManager) {
 
-        // ── Log d'entrée obligatoire ─────────────────────────────────────────
-        Log.d(TAG, "▶ handleSAMMessage appelé, bytes restants=" + SAMMessageData.remaining());
+        // Mandatory entry log
+        Log.d(TAG, "▶ handleSAMMessage called, remaining bytes=" + SAMMessageData.remaining());
 
         if (SAMMessageData.remaining() == 0) {
-            Log.e(TAG, "SAM Message vide — abandon");
+            Log.e(TAG, "Empty SAM message — aborting");
             return;
         }
 
         byte type_int = SAMMessageData.get();
-        Log.d(TAG, "  Type byte reçu = " + type_int);
+        Log.d(TAG, "  Received SAM type byte = " + type_int);
 
         SAMType type = SAMType.fromId(type_int);
         if (type == null) {
-            Log.e(TAG, "Type SAM inconnu (" + type_int + ") — vérifier le drone émetteur");
+            Log.e(TAG, "Unknown SAM type (" + type_int + ") — check the transmitting drone");
             return;
         }
 
-        Log.d(TAG, "  SAMType identifié : " + type.name());
+        Log.d(TAG, "  Identified SAM type : " + type.name());
 
         switch (type) {
             case Link:
@@ -102,7 +102,7 @@ public class DRIPDataManager {
                 handleEndorsementStructure(SAMMessageData, type, ac, auth, dataManager);
                 break;
             default:
-                Log.w(TAG, "Type SAM non géré : " + type.name());
+                Log.w(TAG, "Unsupported SAM type : " + type.name());
         }
     }
 
@@ -111,7 +111,7 @@ public class DRIPDataManager {
             Log.d(TAG, "All link message has been verified");
             Link link = new Link();
 
-            // On passe la clé publique du drone à l'objet Link
+            // Pass the drone's public key to the Link object
             link.setPublicKey(verifiedLink.childHI);
 
             link.setMsgCounter(auth.getMsgCounter());
@@ -138,7 +138,7 @@ public class DRIPDataManager {
 
     // ── handleLink avec logs ─────────────────────────────────────────────────────
     private static void handleLink(ByteBuffer linkData, AuthenticationData auth, AircraftObject ac) {
-        Log.d(TAG, "  handleLink → bytes restants=" + linkData.remaining());
+        Log.d(TAG, "  handleLink → remaining bytes =" + linkData.remaining());
 
         DRIPLinkObject dripLinkObject = new DRIPLinkObject(linkData);
 
@@ -148,22 +148,22 @@ public class DRIPDataManager {
         dripLinkObject.verifySignature(dripLinkObject.childHI);
 
         if (!dripLinkObject.isVerified) {
-            Log.e(TAG, "❌ Signature Link invalide — vérifier clé privée drone");
+            Log.e(TAG, "Invalid Signature Link — verify drone's private key");
             return;
         }
-        Log.i(TAG, "✅ Signature Link valide");
+        Log.i(TAG, "Valid Signature Link");
 
         if (!verifyDETHashLocal(dripLinkObject.childDET, dripLinkObject.childHI)) {
-            Log.e(TAG, "❌ Hash DET invalide — régénérer DET avec cSHAKE128+HHIT");
+            Log.e(TAG, "Invalid DET hash — regenerate DET with cSHAKE128+HHIT");
             return;
         }
-        Log.i(TAG, "✅ Auto-certification DET valide");
+        Log.i(TAG, "Valid DET self-certification");
 
         ac.setPublicKey(dripLinkObject.childHI);
         recursivelyProcessingLinks(dripLinkObject, ac, auth);
     }
 
-    // ── verifyDETHashLocal — cSHAKE128 avec S="HHIT" ────────────────────────────
+    // verifyDETHashLocal - cSHAKE128 with S="HHIT"
     public static boolean verifyDETHashLocal(byte[] childDET, byte[] childHI) {
         try {
             Log.d(TAG, "  verifyDETHashLocal → DET[0:8]=" + bytesToHex(childDET, 0, 8));
@@ -178,7 +178,7 @@ public class DRIPDataManager {
             System.arraycopy(upper64,  0, cShakeInput, 0, 8);
             System.arraycopy(childHI,  0, cShakeInput, 8, 32);
 
-            // ✅ cSHAKE128 : N="" (fonction name), S="HHIT" (customization)
+            // cSHAKE128 : N="" (fonction name), S="HHIT" (customization)
             byte[] N = new byte[0];
             byte[] S = "HHIT".getBytes("UTF-8");
 
@@ -188,7 +188,7 @@ public class DRIPDataManager {
             byte[] recomputedHash = new byte[8];
             cShake.doFinal(recomputedHash, 0, 8);
 
-            // Hash embarqué = les 8 derniers octets de la DET (lower 64 bits)
+            // Embedded hash = the last 8 bytes of the DET (lower 64 bits)
             byte[] embeddedHash = new byte[8];
             System.arraycopy(childDET, 8, embeddedHash, 0, 8);
 
@@ -196,11 +196,11 @@ public class DRIPDataManager {
             Log.d(TAG, "  Hash embedded   : " + bytesToHex(embeddedHash,   0, 8));
 
             boolean match = Arrays.equals(recomputedHash, embeddedHash);
-            Log.i(TAG, match ? "✅ Hash DET valide" : "❌ Hash DET invalide");
+            Log.i(TAG, match ? "Valid DET hash" : "Invalid DET hash");
             return match;
 
         } catch (Exception e) {
-            Log.e(TAG, "Erreur cSHAKE : " + e.getMessage(), e);
+            Log.e(TAG, "CSHAKE error : " + e.getMessage(), e);
             return false;
         }
     }
@@ -393,7 +393,7 @@ public class DRIPDataManager {
         return !VNB.after(now) && !VNA.before(now);
     }
 
-    // ── Utilitaire hex ───────────────────────────────────────────────────────────
+    // Hex utility
     private static String bytesToHex(byte[] bytes, int offset, int length) {
         StringBuilder sb = new StringBuilder();
         for (int i = offset; i < offset + length && i < bytes.length; i++) {

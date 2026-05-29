@@ -251,7 +251,7 @@ public class AircraftObject {
 
         try {
             SimpleResolver resolver = new SimpleResolver(Constants.DNS_SERVER);
-            resolver.setEDNS(0, 0, ExtendedFlags.DO, new java.util.ArrayList<>()); // Activer DNSSEC OK
+            resolver.setEDNS(0, 0, ExtendedFlags.DO, new java.util.ArrayList<>()); // Activate DNSSEC OK
 
             new Thread() {
                 public void run() {
@@ -324,36 +324,35 @@ public class AircraftObject {
         }
         Log.d(TAG, "pubkey: " + pubkey);
 
-        boolean hashOk = false;  // ← déclaré ICI, local à la méthode
+        boolean hashOk = false;
 
         if (!pubkey.isEmpty()) {
             try {
                 byte[] pubKeyBytes = android.util.Base64.decode(
                         pubkey, android.util.Base64.DEFAULT);
-                Log.d(TAG, "Clé publique décodée : " + pubKeyBytes.length + " bytes");
+                Log.d(TAG, "Decoded public key : " + pubKeyBytes.length + " bytes");
                 setPublicKey(pubKeyBytes);
 
                 byte[] detBytes = getDETBytes();
                 if (detBytes != null) {
                     hashOk = DRIPDataManager.verifyDETHashLocal(detBytes, pubKeyBytes);
                     Log.i(TAG, hashOk
-                            ? "✅ Hash DET vérifié — clé DNS correspond au DET"
-                            : "❌ Hash DET invalide — clé DNS ne correspond PAS au DET");
+                            ? "DET hash verified — DNS key matches DET"
+                            : "DET hash invalid — DNS key does NOT match DET");
                 } else {
-                    Log.e(TAG, "DET introuvable dans BasicID");
+                    Log.e(TAG, "DET not found in BasicID");
                 }
             } catch (Exception e) {
-                Log.e(TAG, "Erreur décodage pubkey base64 : " + e.getMessage());
+                Log.e(TAG, "Base64 pubkey decoding error : " + e.getMessage());
             }
         } else {
-            Log.e(TAG, "Aucune pubkey dans le TXT DNS");
+            Log.e(TAG, "No pubkey in TXT record");
         }
 
-        // ✅ hashOk local utilisé ici — plus de shadowing
         dns.postValue(new DNSData(mfg, sn, model, status, fqdn, pubkey, dnssecValid, hashOk));
     }
 
-    // ── Récupère les 16 bytes DET depuis identification1 ou identification2 ──────
+    // Retrieve the 16-byte DET from identification1 or identification2
     private byte[] getDETBytes() {
         Identification id1 = identification1.getValue();
         if (id1 != null

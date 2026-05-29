@@ -220,23 +220,23 @@ public class DeviceDetailFragment extends DialogFragment {
             dnsSerial.setText(dns.getSerialNumber());
             dnsStatus.setText(dns.getStatus());
 
-            // FQDN avec indicateur DNSSEC
+            // FQDN with DNSSEC indicator
             if (dns.isDnssecValid()) {
-                dnsFqdn.setTextColor(android.graphics.Color.parseColor("#4CAF50")); // vert
-                dnsFqdn.setText("✓ " + dns.getFqdn());
+                dnsFqdn.setTextColor(android.graphics.Color.parseColor("#4CAF50"));
+                dnsFqdn.setText(dns.getFqdn());
             } else {
-                dnsFqdn.setTextColor(android.graphics.Color.parseColor("#F44336")); // rouge
-                dnsFqdn.setText("✗ " + dns.getFqdn());
+                dnsFqdn.setTextColor(android.graphics.Color.parseColor("#F44336"));
+                dnsFqdn.setText(dns.getFqdn());
             }
             // DNSSEC
-            dnsDnssec.setText(dns.isDnssecValid() ? "✅ Valide" : "❌ Non valide");
+            dnsDnssec.setText(dns.isDnssecValid() ? "Valid" : "Invalid");
             dnsDnssec.setTextColor(dns.isDnssecValid()
                     ? android.graphics.Color.parseColor("#4CAF50")
                     : android.graphics.Color.parseColor("#F44336"));
             // Hash DET
             dnsHashValid.setText(dns.isHashValid()
-                    ? "✅ Clé publique correspond au DET"
-                    : "❌ Hash DET invalide");
+                    ? "Public key matches the DET"
+                    : "Invalid DET hash");
             dnsHashValid.setTextColor(dns.isHashValid()
                     ? android.graphics.Color.parseColor("#4CAF50")
                     : android.graphics.Color.parseColor("#F44336"));
