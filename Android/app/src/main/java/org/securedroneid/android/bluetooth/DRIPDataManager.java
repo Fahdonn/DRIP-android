@@ -160,7 +160,8 @@ public class DRIPDataManager {
         recursivelyProcessingLinks(dripLinkObject, ac, auth);
     }
 
-    // verifyDETHashLocal - cSHAKE128 with S="HHIT"
+    // verifyDETHashLocal - RFC 9374 Section 3.5.2 ORCHID for HHITs:
+    // cSHAKE128(prefix|HID|suite|HOST_ID, N="", S=Context ID), keep the low 64 bits.
     public static boolean verifyDETHashLocal(byte[] childDET, byte[] childHI) {
         try {
             if (childHI == null || childHI.length != 32) {
@@ -177,8 +178,9 @@ public class DRIPDataManager {
             System.arraycopy(upper64, 0, cShakeInput, 0,  8);
             System.arraycopy(childHI, 0, cShakeInput, 8, 32);
 
+            // S is the 16-byte ORCHID Context ID (RFC 9374 Section 3), not "HHIT".
             CSHAKEDigest cShake = new CSHAKEDigest(128,
-                    new byte[0], "HHIT".getBytes("UTF-8"));
+                    new byte[0], Constants.CONTEXT_ID);
             cShake.update(cShakeInput, 0, cShakeInput.length);
 
             byte[] recomputed = new byte[8];
