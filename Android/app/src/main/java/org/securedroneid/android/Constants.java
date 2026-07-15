@@ -29,6 +29,20 @@ public class Constants {
     // DNS Server is set to local IP address change it based on future developments
     public static final String DNS_SERVER = "141.227.148.117";
 
+    // Master switch for DNSSEC validation. When false, the app resolves without a validating
+    // resolver (legacy behaviour) so a DNSSEC/trust-anchor problem can never block lookups.
+    public static final boolean DNSSEC_VALIDATION_ENABLED = true;
+
+    // DNSSEC trust anchors (KSK/CSK, flag 257) for the lab, which is not chained to the global
+    // root. Two anchors are needed: the ORCHID apex for the reverse tree (DET -> PTR through
+    // RAA/HDA) and driplab.example for the forward tree (FQDN -> TXT public key). Update these
+    // if the corresponding zone keys are rolled (drip_provision.py prints them).
+    public static final String DNSSEC_TRUST_ANCHORS =
+        "3.0.0.1.0.0.2.ip6.arpa. IN DNSKEY 257 3 13 "
+            + "oTPUQVXacXfPFn6VUUU4JJhDGeH4WD3baZciF/cg4gSkOAgGcCKPU00AOzMwfD28iC/lgAphgCiyKQCXTLpwcw==\n"
+        + "driplab.example. IN DNSKEY 257 3 13 "
+            + "CuJrjHFldaJuwpret8jvWZip+sZXLawehSmsVYvrGasCaVYzGL26KYt+BQbh40eav26+NtrF4z9fU1Sqek0XWA==\n";
+
 /* The continued development of the relevant standards is reflected in the remote ID protocol
  * version number that is transmitted in the header of each drone ID message.
  *

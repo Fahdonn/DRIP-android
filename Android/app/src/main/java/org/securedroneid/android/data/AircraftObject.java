@@ -16,23 +16,30 @@ import com.fasterxml.jackson.dataformat.cbor.CBORFactory;
 
 import org.bouncycastle.util.encoders.Hex;
 
+import org.xbill.DNS.DClass;
+import org.xbill.DNS.Flags;
 import org.xbill.DNS.Lookup;
 import org.xbill.DNS.Message;
 import org.xbill.DNS.Name;
 import org.xbill.DNS.RRset;
+import org.xbill.DNS.Rcode;
 import org.xbill.DNS.Record;
+import org.xbill.DNS.Resolver;
 import org.xbill.DNS.Section;
 import org.xbill.DNS.SimpleResolver;
 import org.xbill.DNS.Type;
 import org.xbill.DNS.ExtendedFlags;
+import org.xbill.DNS.dnssec.ValidatingResolver;
 
 import org.securedroneid.android.Constants;
 import org.securedroneid.android.bluetooth.DRIPDataManager;
 import org.securedroneid.android.bluetooth.SecureDroneIdDataManager;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 
@@ -250,48 +257,61 @@ public class AircraftObject {
         Log.d(TAG, "Started lookup on: " + domain);
 
         try {
-            SimpleResolver resolver = new SimpleResolver(Constants.DNS_SERVER);
-            resolver.setEDNS(0, 0, ExtendedFlags.DO, new java.util.ArrayList<>()); // Activate DNSSEC OK
+            final Resolver resolver = buildDnsResolver();
+            final boolean dnssecEnabled = Constants.DNSSEC_VALIDATION_ENABLED
+                    && resolver instanceof ValidatingResolver;
 
             new Thread() {
                 public void run() {
                     try {
-                        // Étape 1 : PTR lookup
-                        Lookup ptrLookup = new Lookup(domain, Type.PTR);
-                        ptrLookup.setResolver(resolver);
-                        ptrLookup.run();
-                        if (ptrLookup.getResult() != Lookup.SUCCESSFUL) {
-                            Log.e(TAG, "PTR failed: " + ptrLookup.getErrorString());
+                        // Step 1: reverse PTR lookup (DET -> FQDN). Sent as a raw query so we can
+                        // read the AD (Authenticated Data) flag the validating resolver sets.
+                        Name ptrName = Name.fromString(domain.endsWith(".") ? domain : domain + ".");
+                        Message ptrResponse = resolver.sendAsync(
+                                Message.newQuery(Record.newRecord(ptrName, Type.PTR, DClass.IN)))
+                                .toCompletableFuture().get();
+                        if (ptrResponse.getRcode() != Rcode.NOERROR) {
+                            // With validation on, SERVFAIL means the answer is bogus, not absent.
+                            Log.e(TAG, "PTR lookup failed: " + Rcode.string(ptrResponse.getRcode()));
                             return;
                         }
-                        String fqdn = ptrLookup.getAnswers()[0].rdataToString();
-                        Log.d(TAG, "FQDN: " + fqdn);
-
-                        // Étape 2 : TXT lookup avec vérification RRSIG
-                        Name fqdnName = Name.fromString(fqdn.endsWith(".") ? fqdn : fqdn + ".");
-                        Message txtQuery = Message.newQuery(
-                                Record.newRecord(fqdnName, Type.TXT, org.xbill.DNS.DClass.IN)
-                        );
-                        Message txtResponse = resolver.send(txtQuery);
-
-                        // Vérifier la présence d'un RRSIG
-                        boolean dnssecValid = false;
-                        String txtData = null;
-
-                        for (RRset rrset : txtResponse.getSectionRRsets(Section.ANSWER)) {
-                            if (rrset.getType() == Type.TXT) {
-                                Record rec = rrset.rrs().get(0);
-                                txtData = rec.rdataToString();
-                            }
-                            if (!rrset.sigs().isEmpty()) {
-                                dnssecValid = true;
-                                Log.d(TAG, "RRSIG found — DNSSEC valid");
+                        String fqdn = null;
+                        for (RRset rrset : ptrResponse.getSectionRRsets(Section.ANSWER)) {
+                            if (rrset.getType() == Type.PTR) {
+                                fqdn = rrset.rrs().get(0).rdataToString();
                             }
                         }
+                        if (fqdn == null) {
+                            Log.e(TAG, "No PTR answer for " + domain);
+                            return;
+                        }
+                        boolean ptrSecure = isSecure(ptrResponse, dnssecEnabled);
+                        Log.d(TAG, "FQDN: " + fqdn + " (PTR secure=" + ptrSecure + ")");
+
+                        // Step 2: forward TXT lookup (public key + metadata).
+                        Name fqdnName = Name.fromString(fqdn.endsWith(".") ? fqdn : fqdn + ".");
+                        Message txtResponse = resolver.sendAsync(
+                                Message.newQuery(Record.newRecord(fqdnName, Type.TXT, DClass.IN)))
+                                .toCompletableFuture().get();
+                        if (txtResponse.getRcode() != Rcode.NOERROR) {
+                            Log.e(TAG, "TXT lookup failed: " + Rcode.string(txtResponse.getRcode()));
+                            return;
+                        }
+                        String txtData = null;
+                        for (RRset rrset : txtResponse.getSectionRRsets(Section.ANSWER)) {
+                            if (rrset.getType() == Type.TXT) {
+                                txtData = rrset.rrs().get(0).rdataToString();
+                            }
+                        }
+                        boolean txtSecure = isSecure(txtResponse, dnssecEnabled);
+
+                        // The DNS answer is trusted only when BOTH trees validate: the reverse
+                        // chain (ORCHID->RAA->HDA) proves the DET is registered, the forward chain
+                        // (driplab.example) authenticates the published public key.
+                        boolean dnssecValid = ptrSecure && txtSecure;
 
                         if (txtData != null) {
-                            Log.d(TAG, "TXT: " + txtData);
-                            Log.d(TAG, "DNSSEC valid: " + dnssecValid);
+                            Log.d(TAG, "TXT: " + txtData + " (DNSSEC valid=" + dnssecValid + ")");
                             parseTXTRecord(txtData, fqdn, dnssecValid);
                         } else {
                             Log.e(TAG, "TXT not found");
@@ -305,6 +325,48 @@ public class AircraftObject {
         } catch (Exception e) {
             e.printStackTrace();
         }
+    }
+
+    /**
+     * Build the DNS resolver. When {@link Constants#DNSSEC_VALIDATION_ENABLED} is set, wrap the
+     * stub resolver in a dnsjava ValidatingResolver anchored on the lab trust anchors so answers
+     * are cryptographically validated (bogus answers come back as SERVFAIL). When disabled - or
+     * if the anchors fail to load - fall back to the plain stub resolver, so a DNSSEC problem can
+     * never block resolution entirely.
+     */
+    private Resolver buildDnsResolver() throws Exception {
+        SimpleResolver base = new SimpleResolver(Constants.DNS_SERVER);
+        base.setEDNS(0, 0, ExtendedFlags.DO, new ArrayList<>()); // request DNSSEC records
+        if (!Constants.DNSSEC_VALIDATION_ENABLED) {
+            return base;
+        }
+        try {
+            ValidatingResolver vr = new ValidatingResolver(base);
+            vr.loadTrustAnchors(new ByteArrayInputStream(
+                    Constants.DNSSEC_TRUST_ANCHORS.getBytes(StandardCharsets.UTF_8)));
+            return vr;
+        } catch (Exception e) {
+            Log.e(TAG, "DNSSEC trust anchor load failed, falling back to non-validating: "
+                    + e.getMessage());
+            return base;
+        }
+    }
+
+    /**
+     * Whether a response is DNSSEC-authenticated. With validation enabled this is the AD flag set
+     * by the ValidatingResolver; otherwise it falls back to the legacy heuristic (an RRSIG being
+     * present), which proves nothing cryptographically but preserves the previous behaviour.
+     */
+    private static boolean isSecure(Message response, boolean dnssecEnabled) {
+        if (dnssecEnabled) {
+            return response.getHeader().getFlag(Flags.AD);
+        }
+        for (RRset rrset : response.getSectionRRsets(Section.ANSWER)) {
+            if (!rrset.sigs().isEmpty()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void parseTXTRecord(String txt, String fqdn, boolean dnssecValid) {
