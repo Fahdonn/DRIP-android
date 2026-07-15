@@ -88,7 +88,9 @@ public class AircraftObject {
     // Multiple authentication messages are possible, each transmitting a part of the
     // authentication signature. Collect the data into authDataCombined.
     private final byte[] authDataCombined = new byte[Constants.MAX_AUTH_DATA];
-    private static boolean[] pageMaskArray = new boolean[Constants.MAX_AUTH_DATA_PAGES];
+    // Per-aircraft page-received bitmap. Was static, which let concurrent drones corrupt each
+    // other's Authentication reassembly / FEC reconstruction.
+    private final boolean[] pageMaskArray = new boolean[Constants.MAX_AUTH_DATA_PAGES];
 
     private long lastDnsLookupTime = 0;
     private static final long DNS_LOOKUP_INTERVAL_MS = 30000;
@@ -131,85 +133,100 @@ public class AircraftObject {
 
         if (authLastPageIndexSave == newData.getAuthDataPage() && currData.getAuthType() == AuthenticationData.AuthTypeEnum.Specific_Authentication){
 
-            int nonFECPages = (authLengthSave - Constants.MAX_AUTH_PAGE_ZERO_SIZE) / Constants.MAX_AUTH_PAGE_NON_ZERO_SIZE;
-            if (authLastPageIndexSave > nonFECPages - 1){
-                int additionalPages = (authLengthSave - Constants.MAX_AUTH_PAGE_ZERO_SIZE) % Constants.MAX_AUTH_PAGE_NON_ZERO_SIZE == 0 ? 2 : 1;
-                int additionalDataLen = 0;
+            try {
+                int nonFECPages = (authLengthSave - Constants.MAX_AUTH_PAGE_ZERO_SIZE) / Constants.MAX_AUTH_PAGE_NON_ZERO_SIZE;
+                if (authLastPageIndexSave > nonFECPages - 1){
+                    int additionalPages = (authLengthSave - Constants.MAX_AUTH_PAGE_ZERO_SIZE) % Constants.MAX_AUTH_PAGE_NON_ZERO_SIZE == 0 ? 2 : 1;
+                    int additionalDataLen = 0;
 
-                additionalDataLen  = authDataCombined[authLengthSave];
-
-                int numOfFalse = 0;
-                int missingPageIndex = 0;
-                for(int i = 0; i <= authLastPageIndexSave ; i++){
-                    if (!pageMaskArray[i]){
-                        numOfFalse += 1;
-                        missingPageIndex = i;
-                    }
-                }
-                Log.i("AircraftObject", "Index of missing page: " + missingPageIndex);
-                Log.i("AircraftObject", "additionalDataLen: " + additionalDataLen);
-
-                if (additionalDataLen > 0 && numOfFalse == 1){
-                    Log.i("AircraftObject", "additionalDataLen > 0 && numOfFalse == 1");
-                    byte[] missingPage = new byte[Constants.MAX_AUTH_PAGE_NON_ZERO_SIZE];
-
-                    byte[] headerPageZero = new byte[6];
-                    headerPageZero[0] = (byte)authLastPageIndexSave;
-                    headerPageZero[1] = (byte)authLengthSave;
-
-                    headerPageZero[5] = (byte)(authTimestampSave >> 24);
-                    headerPageZero[4] = (byte)(authTimestampSave >> 16);
-                    headerPageZero[3] = (byte)(authTimestampSave >> 8);
-                    headerPageZero[2] = (byte)(authTimestampSave);
-
-                    for (int i = 0; i < headerPageZero.length; i++ ){
-                        missingPage[i] ^= headerPageZero[i];
+                    // authLengthSave is attacker-controlled (0..MAX_AUTH_DATA); guard the read
+                    // (authLengthSave == buffer length would be out of bounds).
+                    if (authLengthSave >= 0 && authLengthSave < authDataCombined.length) {
+                        additionalDataLen = authDataCombined[authLengthSave];
+                    } else {
+                        Log.w("AircraftObject", "Invalid auth length " + authLengthSave + ", skipping FEC");
                     }
 
-                    for (int i = 0; i < Constants.MAX_AUTH_PAGE_ZERO_SIZE; i++ ){
-                        missingPage[i+6] ^= authDataCombined[i];
-                    }
-
-                    for (int i = 1; i <= authLastPageIndexSave - additionalPages; i++){
-                        if (i != missingPageIndex){
-                            int pageStart = Constants.MAX_AUTH_PAGE_ZERO_SIZE + ((i-1) * Constants.MAX_AUTH_PAGE_NON_ZERO_SIZE);
-                            for (int j = 0; j < Constants.MAX_AUTH_PAGE_NON_ZERO_SIZE; j++){
-                                missingPage[j] ^= authDataCombined[pageStart + j];
-                            }
+                    int numOfFalse = 0;
+                    int missingPageIndex = 0;
+                    for(int i = 0; i <= authLastPageIndexSave ; i++){
+                        if (!pageMaskArray[i]){
+                            numOfFalse += 1;
+                            missingPageIndex = i;
                         }
                     }
+                    Log.i("AircraftObject", "Index of missing page: " + missingPageIndex);
+                    Log.i("AircraftObject", "additionalDataLen: " + additionalDataLen);
 
-                    for (int i = 0; i < additionalDataLen; i++){
-                        missingPage[i] ^= authDataCombined[Constants.MAX_AUTH_PAGE_ZERO_SIZE + (authLastPageIndexSave-1)*Constants.MAX_AUTH_PAGE_NON_ZERO_SIZE + i];
+                    if (additionalDataLen > 0 && numOfFalse == 1){
+                        Log.i("AircraftObject", "additionalDataLen > 0 && numOfFalse == 1");
+                        byte[] missingPage = new byte[Constants.MAX_AUTH_PAGE_NON_ZERO_SIZE];
+
+                        byte[] headerPageZero = new byte[6];
+                        headerPageZero[0] = (byte)authLastPageIndexSave;
+                        headerPageZero[1] = (byte)authLengthSave;
+
+                        headerPageZero[5] = (byte)(authTimestampSave >> 24);
+                        headerPageZero[4] = (byte)(authTimestampSave >> 16);
+                        headerPageZero[3] = (byte)(authTimestampSave >> 8);
+                        headerPageZero[2] = (byte)(authTimestampSave);
+
+                        for (int i = 0; i < headerPageZero.length; i++ ){
+                            missingPage[i] ^= headerPageZero[i];
+                        }
+
+                        for (int i = 0; i < Constants.MAX_AUTH_PAGE_ZERO_SIZE; i++ ){
+                            missingPage[i+6] ^= authDataCombined[i];
+                        }
+
+                        for (int i = 1; i <= authLastPageIndexSave - additionalPages; i++){
+                            if (i != missingPageIndex){
+                                int pageStart = Constants.MAX_AUTH_PAGE_ZERO_SIZE + ((i-1) * Constants.MAX_AUTH_PAGE_NON_ZERO_SIZE);
+                                for (int j = 0; j < Constants.MAX_AUTH_PAGE_NON_ZERO_SIZE && (pageStart + j) < authDataCombined.length; j++){
+                                    missingPage[j] ^= authDataCombined[pageStart + j];
+                                }
+                            }
+                        }
+
+                        // additionalDataLen comes from the wire: clamp to the page size and the
+                        // buffer bounds so a hostile value cannot overflow either array.
+                        int tail = Constants.MAX_AUTH_PAGE_ZERO_SIZE + (authLastPageIndexSave - 1) * Constants.MAX_AUTH_PAGE_NON_ZERO_SIZE;
+                        int tailLen = Math.min(additionalDataLen, Constants.MAX_AUTH_PAGE_NON_ZERO_SIZE);
+                        for (int i = 0; i < tailLen && (tail + i) < authDataCombined.length; i++){
+                            missingPage[i] ^= authDataCombined[tail + i];
+                        }
+
+                        if (missingPageIndex == 0) {
+                            System.arraycopy(missingPage, 0, authDataCombined, 0, Constants.MAX_AUTH_PAGE_ZERO_SIZE);
+                        } else {
+                            int dst = Constants.MAX_AUTH_PAGE_ZERO_SIZE + (missingPageIndex - 1) * Constants.MAX_AUTH_PAGE_NON_ZERO_SIZE;
+                            if (dst >= 0 && dst + Constants.MAX_AUTH_PAGE_NON_ZERO_SIZE <= authDataCombined.length) {
+                                System.arraycopy(missingPage, 0, authDataCombined, dst, Constants.MAX_AUTH_PAGE_NON_ZERO_SIZE);
+                            }
+                        }
+
+                        Log.i("AircraftObject", "Copied the array");
                     }
-
-
-                    if (missingPageIndex == 0)
-                        System.arraycopy(missingPage,0,authDataCombined, 0, Constants.MAX_AUTH_PAGE_ZERO_SIZE);
-                    else
-                        System.arraycopy(missingPage,0,authDataCombined, Constants.MAX_AUTH_PAGE_ZERO_SIZE + (missingPageIndex-1)*Constants.MAX_AUTH_PAGE_NON_ZERO_SIZE, Constants.MAX_AUTH_PAGE_NON_ZERO_SIZE);
-
-
-
-                    Log.i("AircraftObject", "Copied the array");
+                    Log.i("AircraftObject", "NumOfFalse: " + numOfFalse);
                 }
-                Log.i("AircraftObject", "NumOfFalse: " + numOfFalse);
 
+                // Clamp the SAM buffer length; authLength is attacker-controlled and a bad value
+                // would otherwise make ByteBuffer.wrap or the DRIP layer throw.
+                int samLen = Math.max(0, Math.min(currData.getAuthLength(), currData.getAuthData().length));
+                ByteBuffer byteBuffer = ByteBuffer.wrap(currData.getAuthData(), 0, samLen);
+                byteBuffer.order(ByteOrder.LITTLE_ENDIAN);
 
-
+                DRIPDataManager.handleSAMMessage(byteBuffer, this, currData, dataManager);
+            } catch (Exception e) {
+                // Malformed or hostile Authentication pages must never crash the receiver.
+                Log.e("AircraftObject", "Auth reassembly aborted: " + e.getMessage());
+            } finally {
+                // Reset reassembly state so the next message set starts clean.
+                Arrays.fill(pageMaskArray, false);
+                authLastPageIndexSave = 0;
+                authLengthSave = 0;
+                authTimestampSave = 0;
             }
-
-            ByteBuffer byteBuffer = ByteBuffer.wrap(currData.getAuthData(), 0, currData.getAuthLength());
-            byteBuffer.order(ByteOrder.LITTLE_ENDIAN);
-
-            Arrays.fill(pageMaskArray, false);
-            authLastPageIndexSave = 0;
-            authLengthSave = 0;
-            authTimestampSave = 0;
-
-
-
-            DRIPDataManager.handleSAMMessage(byteBuffer, this, currData, dataManager);
         }
 
         return currData;
