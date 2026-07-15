@@ -33,6 +33,7 @@ import org.xbill.DNS.dnssec.ValidatingResolver;
 
 import org.securedroneid.android.Constants;
 import org.securedroneid.android.bluetooth.DRIPDataManager;
+import org.securedroneid.android.bluetooth.DRIPLinkObject;
 import org.securedroneid.android.bluetooth.SecureDroneIdDataManager;
 
 import java.io.ByteArrayInputStream;
@@ -42,6 +43,10 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
 
 public class AircraftObject {
     final public MutableLiveData<Connection> connection = new MutableLiveData<>();
@@ -91,6 +96,13 @@ public class AircraftObject {
     // Per-aircraft page-received bitmap. Was static, which let concurrent drones corrupt each
     // other's Authentication reassembly / FEC reconstruction.
     private final boolean[] pageMaskArray = new boolean[Constants.MAX_AUTH_DATA_PAGES];
+
+    // Per-aircraft DRIP endorsement/manifest state. These were static in DRIPDataManager, so one
+    // drone's Link chain and Manifest verification could bleed into another's. Owned here and
+    // accessed from DRIPDataManager via the AircraftObject passed to each handler.
+    public final Set<DRIPLinkObject> pendingLinks = new HashSet<>();
+    public final Map<String, byte[]> manifestHashes = new HashMap<>();
+    public boolean manifestVerified = false;
 
     private long lastDnsLookupTime = 0;
     private static final long DNS_LOOKUP_INTERVAL_MS = 30000;

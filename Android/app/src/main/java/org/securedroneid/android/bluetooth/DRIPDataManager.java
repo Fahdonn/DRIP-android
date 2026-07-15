@@ -34,10 +34,8 @@ import java.util.Set;
 
 public class DRIPDataManager {
 
-    static Map<String, byte[]> hashes = new HashMap<>();
-    static Set<DRIPLinkObject> pendingLinks = new HashSet<>();
-
-    static boolean verified = false;
+    // Manifest/Link reassembly state is per-aircraft (fields on AircraftObject), not static,
+    // so concurrent drones can no longer corrupt each other's verification.
     static String TAG = "DRIPDataManager";
 
     public enum SAMType {
@@ -120,7 +118,7 @@ public class DRIPDataManager {
             return;
         }
 
-        Iterator<DRIPLinkObject> iterator = pendingLinks.iterator();
+        Iterator<DRIPLinkObject> iterator = ac.pendingLinks.iterator();
         while (iterator.hasNext()) {
             DRIPLinkObject pendingLink = iterator.next();
             if (Arrays.equals(pendingLink.parentDET, verifiedLink.childDET)) {
@@ -303,18 +301,18 @@ public class DRIPDataManager {
         manifestData.get(currentHash);
 
         Identification id2 = ac.identification2.getValue();
-        if (id2 != null && hashes.containsKey(id2.getUasIdAsString())) {
-            if (Arrays.equals(previousHash, hashes.get(id2.getUasIdAsString()))) {
-                verified = true;
+        if (id2 != null && ac.manifestHashes.containsKey(id2.getUasIdAsString())) {
+            if (Arrays.equals(previousHash, ac.manifestHashes.get(id2.getUasIdAsString()))) {
+                ac.manifestVerified = true;
             } else {
-                verified = false;
+                ac.manifestVerified = false;
             }
         }
         if (id2 != null) {
-            hashes.put(id2.getUasIdAsString(), currentHash);
+            ac.manifestHashes.put(id2.getUasIdAsString(), currentHash);
         }
 
-        if (verified) {
+        if (ac.manifestVerified) {
             byte[] dripLinkHash = new byte[HASH_SIZE];
             manifestData.get(dripLinkHash);
 
