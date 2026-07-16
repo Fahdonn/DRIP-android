@@ -118,6 +118,12 @@ public class DeviceDetailFragment extends DialogFragment {
     private ImageView operatorVerified;
     private TextView dnsDnssec;
     private TextView dnsHashValid;
+    private TextView trustVerdict;
+    private TextView trustDetail;
+    // Aggregated trust inputs, updated by the dns / link observers.
+    private boolean linkVerified = false;
+    private boolean dnsDnssecOk = false;
+    private boolean dnsHashOk = false;
 
     static DeviceDetailFragment newInstance() {
         return new DeviceDetailFragment();
@@ -136,6 +142,38 @@ public class DeviceDetailFragment extends DialogFragment {
             image.setVisibility(View.VISIBLE);
         }
         else image.setVisibility(View.INVISIBLE);
+    }
+
+    /**
+     * Aggregate trust verdict shown at the top, alongside (not replacing) the detailed
+     * indicators. Full trust requires BOTH the broadcast HDA-endorsed Link and the DNSSEC-
+     * validated registry (DET -> key) to agree.
+     */
+    private void updateTrustVerdict() {
+        if (trustVerdict == null) return;
+        boolean dnsOk = dnsDnssecOk && dnsHashOk;
+        String text, detail;
+        int color;
+        if (linkVerified && dnsOk) {
+            text = "TRUSTED";
+            detail = "Broadcast HDA endorsement and DNSSEC registry agree";
+            color = android.graphics.Color.parseColor("#4CAF50");
+        } else if (linkVerified) {
+            text = "PARTIAL - broadcast verified";
+            detail = "HDA-endorsed Link OK; awaiting DNSSEC registry confirmation";
+            color = android.graphics.Color.parseColor("#FF9800");
+        } else if (dnsOk) {
+            text = "PARTIAL - DNS verified";
+            detail = "DNSSEC registry confirms the DET; awaiting broadcast endorsement";
+            color = android.graphics.Color.parseColor("#FF9800");
+        } else {
+            text = "UNVERIFIED";
+            detail = "No verified endorsement yet";
+            color = android.graphics.Color.parseColor("#9E9E9E");
+        }
+        trustVerdict.setText(text);
+        trustVerdict.setTextColor(color);
+        trustDetail.setText(detail);
     }
 
     @Override
@@ -240,6 +278,9 @@ public class DeviceDetailFragment extends DialogFragment {
             dnsHashValid.setTextColor(dns.isHashValid()
                     ? android.graphics.Color.parseColor("#4CAF50")
                     : android.graphics.Color.parseColor("#F44336"));
+            dnsDnssecOk = dns.isDnssecValid();
+            dnsHashOk = dns.isHashValid();
+            updateTrustVerdict();
         });
 
         model.manifest.observe(getViewLifecycleOwner(), manifest -> {
@@ -263,6 +304,8 @@ public class DeviceDetailFragment extends DialogFragment {
 
             receiveTime.setText(link.getTimestampAsString());
             linkPublicKey.setText(link.getPublicKeyAsString());
+            linkVerified = true;
+            updateTrustVerdict();
         });
 
         model.authentication.observe(getViewLifecycleOwner(), authenticationData -> {
@@ -375,6 +418,8 @@ public class DeviceDetailFragment extends DialogFragment {
         dnsFqdn = view.findViewById(R.id.dnsFqdn);
         dnsDnssec   = view.findViewById(R.id.dnsDnssec);
         dnsHashValid = view.findViewById(R.id.dnsHashValid);
+        trustVerdict = view.findViewById(R.id.trustVerdict);
+        trustDetail = view.findViewById(R.id.trustDetail);
 
         manifestMessageCount = view.findViewById(R.id.manifestMessageCount);
         manifestMessageTypes = view.findViewById(R.id.manifestMessageTypes);
