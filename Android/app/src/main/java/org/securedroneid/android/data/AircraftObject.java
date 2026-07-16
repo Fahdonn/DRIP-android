@@ -233,11 +233,11 @@ public class AircraftObject {
                 // Malformed or hostile Authentication pages must never crash the receiver.
                 Log.e("AircraftObject", "Auth reassembly aborted: " + e.getMessage());
             } finally {
-                // Reset reassembly state so the next message set starts clean.
+                // Reset ONLY the FEC page bitmap so the next broadcast cycle restarts clean.
+                // Keep the length / timestamp / last-page fields: they are refreshed by the next
+                // page-0, and keeping them stops the Authentication view from flickering to
+                // "0 bytes" when a page-0 is momentarily missed between cycles (BLE is lossy).
                 Arrays.fill(pageMaskArray, false);
-                authLastPageIndexSave = 0;
-                authLengthSave = 0;
-                authTimestampSave = 0;
             }
         }
 
