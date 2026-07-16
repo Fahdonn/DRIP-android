@@ -398,6 +398,91 @@ public class AircraftObject {
         return false;
     }
 
+    // DNSSEC-validated HDA (parent) public keys, keyed by HDA DET hex, populated asynchronously
+    // so the Link's HDA endorsement can be checked without blocking the BLE receive thread.
+    private final Map<String, byte[]> hdaKeyCache = new HashMap<>();
+    private final Set<String> hdaFetchInFlight = new HashSet<>();
+
+    /**
+     * Return the DNSSEC-validated public key of the parent HDA (identified by its DET) if already
+     * resolved; otherwise kick off an async DNS fetch and return null for now. The Link's HDA
+     * endorsement signature is verified with this key.
+     */
+    public byte[] getVerifiedHdaKey(byte[] hdaDet) {
+        final String cacheKey = hexOf(hdaDet);
+        synchronized (hdaKeyCache) {
+            if (hdaKeyCache.containsKey(cacheKey)) return hdaKeyCache.get(cacheKey);
+            if (hdaFetchInFlight.contains(cacheKey)) return null;
+            hdaFetchInFlight.add(cacheKey);
+        }
+        final byte[] det = hdaDet.clone();
+        new Thread(() -> {
+            byte[] pub = resolveDetKey(det);
+            // The HDA key must itself hash to the HDA DET (self-certifying, RFC 9374).
+            boolean ok = pub != null && DRIPDataManager.verifyDETHashLocal(det, pub);
+            synchronized (hdaKeyCache) {
+                if (ok) hdaKeyCache.put(cacheKey, pub);
+                hdaFetchInFlight.remove(cacheKey);
+            }
+            Log.i(TAG, ok ? "HDA key resolved and validated" : "HDA key resolution failed");
+        }).start();
+        return null;
+    }
+
+    /**
+     * Synchronously resolve a DET's DNSSEC-validated Ed25519 public key from DNS (reverse PTR ->
+     * FQDN -> TXT pubkey). Returns null on any failure, including DNSSEC validation failure. Must
+     * be called off the main / BLE thread.
+     */
+    public byte[] resolveDetKey(byte[] det) {
+        try {
+            Resolver resolver = buildDnsResolver();
+            boolean dnssecEnabled = Constants.DNSSEC_VALIDATION_ENABLED
+                    && resolver instanceof ValidatingResolver;
+            String domain = buildReversedIPv6(hexOf(det));
+            Name ptrName = Name.fromString(domain.endsWith(".") ? domain : domain + ".");
+            Message ptr = resolver.sendAsync(
+                    Message.newQuery(Record.newRecord(ptrName, Type.PTR, DClass.IN)))
+                    .toCompletableFuture().get();
+            if (ptr.getRcode() != Rcode.NOERROR || (dnssecEnabled && !isSecure(ptr, true)))
+                return null;
+            String fqdn = null;
+            for (RRset rr : ptr.getSectionRRsets(Section.ANSWER))
+                if (rr.getType() == Type.PTR) fqdn = rr.rrs().get(0).rdataToString();
+            if (fqdn == null) return null;
+            Name fqdnName = Name.fromString(fqdn.endsWith(".") ? fqdn : fqdn + ".");
+            Message txt = resolver.sendAsync(
+                    Message.newQuery(Record.newRecord(fqdnName, Type.TXT, DClass.IN)))
+                    .toCompletableFuture().get();
+            if (txt.getRcode() != Rcode.NOERROR || (dnssecEnabled && !isSecure(txt, true)))
+                return null;
+            for (RRset rr : txt.getSectionRRsets(Section.ANSWER))
+                if (rr.getType() == Type.TXT) return extractPubKey(rr.rrs().get(0).rdataToString());
+            return null;
+        } catch (Exception e) {
+            Log.e(TAG, "resolveDetKey failed: " + e.getMessage());
+            return null;
+        }
+    }
+
+    private static byte[] extractPubKey(String txt) {
+        txt = txt.replace("\"", "").trim();
+        for (String part : txt.split(";")) {
+            String[] kv = part.split("=", 2);
+            if (kv.length == 2 && kv[0].trim().equals("pubkey")) {
+                byte[] k = android.util.Base64.decode(kv[1].trim(), android.util.Base64.DEFAULT);
+                return (k != null && k.length == 32) ? k : null;
+            }
+        }
+        return null;
+    }
+
+    private static String hexOf(byte[] b) {
+        StringBuilder sb = new StringBuilder();
+        for (byte x : b) sb.append(String.format("%02x", x & 0xFF));
+        return sb.toString();
+    }
+
     private void parseTXTRecord(String txt, String fqdn, boolean dnssecValid) {
         txt = txt.replace("\"", "").trim();
         String mfg = "", sn = "", model = "", status = "", pubkey = "";

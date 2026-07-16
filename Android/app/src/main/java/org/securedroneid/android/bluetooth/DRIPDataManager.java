@@ -140,13 +140,21 @@ public class DRIPDataManager {
         Log.d(TAG, "  childDET = " + bytesToHex(dripLinkObject.childDET, 0, 16));
         Log.d(TAG, "  childHI  = " + bytesToHex(dripLinkObject.childHI,  0, 32));
 
-        dripLinkObject.verifySignature(dripLinkObject.childHI);
-
-        if (!dripLinkObject.isVerified) {
-            Log.e(TAG, "Invalid Link signature - check drone private key");
+        // The Link is endorsed (signed) by the parent HDA, not self-signed. Fetch the HDA's
+        // DNSSEC-validated public key (async + cached) and verify the endorsement with it.
+        byte[] hdaKey = ac.getVerifiedHdaKey(dripLinkObject.parentDET);
+        if (hdaKey == null) {
+            Log.d(TAG, "HDA key not resolved yet - deferring Link verification");
             return;
         }
-        Log.i(TAG, "Valid Link signature");
+
+        dripLinkObject.verifySignature(hdaKey);
+
+        if (!dripLinkObject.isVerified) {
+            Log.e(TAG, "Invalid Link signature - HDA endorsement did not verify");
+            return;
+        }
+        Log.i(TAG, "Valid HDA-endorsed Link signature");
 
         if (!verifyDETHashLocal(dripLinkObject.childDET, dripLinkObject.childHI)) {
             Log.e(TAG, "Invalid DET hash - regenerate DET with cSHAKE128+HHIT");
