@@ -1,5 +1,8 @@
 # Android receiver application
 
+## WARNING IETF 126
+For the IETF 126 Hackathon, to have the latest version of the application please launch a git checkout origin/drip-android in your terminal.
+
 ## DRIP Implementation
 
 The starting point of this implementation was the [opendroneid implementation](https://github.com/opendroneid/receiver-android), which worked for ASTM Messages. Our group worked on adding support for DRIP Messages, which come included in ASTM Authentication Messages. To achieve this, once a full authentication message is received (it can come split into pages), it is parsed and handled by the DRIPDataHandler class. Messages that are verified (because they are either included in a wrapper or their hash was included in a manifest), are shown on the interface with a lock icon. The DRIP Link is parsed and the drone's public key is extracted and saved, to be able to read the Manifest and Wrapper.
