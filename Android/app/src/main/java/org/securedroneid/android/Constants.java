@@ -70,6 +70,12 @@ public class Constants {
     public static int DET_SIZE = 16;
     public static int HI_SIZE = 32;
 
+    // RFC 9374 Table 2: the only HHIT Suite we implement is 5 (EdDSA/cSHAKE128). The suite ID is
+    // the low byte of the DET upper64 (byte index 7). Any other value declares different HI/hash
+    // algorithms and must be rejected as non-interoperable.
+    public static final byte HHIT_SUITE_ID = 0x05;
+    public static final int HHIT_SUITE_ID_OFFSET = 7;
+
     public static int TIMESTAMP_SIZE = 4;
     public static int SIGNATURE_SIZE = 64;
     public static int TIMESTAMP_OFFSET = 1546300800;

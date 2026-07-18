@@ -177,6 +177,17 @@ public class DRIPDataManager {
                 return false;
             }
 
+            // RFC 9374: reject DETs that advertise a HHIT Suite other than EdDSA/cSHAKE128 (5).
+            // The suite ID is the low byte of the upper64. We only implement suite 5, so any other
+            // value is non-interoperable and must not be accepted as valid.
+            if (childDET == null || childDET.length < DET_SIZE
+                    || childDET[Constants.HHIT_SUITE_ID_OFFSET] != Constants.HHIT_SUITE_ID) {
+                Log.e(TAG, "Unsupported HHIT Suite ID (expected 5 EdDSA/cSHAKE128): "
+                        + (childDET == null ? "null"
+                        : (childDET[Constants.HHIT_SUITE_ID_OFFSET] & 0xFF)));
+                return false;
+            }
+
             byte[] upper64 = new byte[8];
             System.arraycopy(childDET, 0, upper64, 0, 8);
 
