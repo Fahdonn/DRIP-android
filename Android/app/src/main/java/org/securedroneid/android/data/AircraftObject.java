@@ -293,9 +293,26 @@ public class AircraftObject {
             new Thread() {
                 public void run() {
                     try {
-                        // Step 1: reverse PTR lookup (DET -> FQDN). Sent as a raw query so we can
-                        // read the AD (Authenticated Data) flag the validating resolver sets.
                         Name ptrName = Name.fromString(domain.endsWith(".") ? domain : domain + ".");
+
+                        // Registry path (draft-ietf-drip-registries): the DET's reverse name
+                        // carries an endorsement certificate whose Ed25519 SPKI is the HI
+                        Message certResponse = resolver.sendAsync(
+                                Message.newQuery(Record.newRecord(ptrName,
+                                        Constants.DNS_RR_DET_CERT, DClass.IN)))
+                                .toCompletableFuture().get();
+                        byte[] registryKey = extractEd25519SpkiKey(certRdata(certResponse));
+                        if (registryKey != null) {
+                            boolean certSecure = isSecure(certResponse, dnssecEnabled);
+                            Log.d(TAG, "DET certificate found (secure=" + certSecure + ")");
+                            parseTXTRecord("pubkey=" + android.util.Base64.encodeToString(
+                                    registryKey, android.util.Base64.NO_WRAP), domain, certSecure);
+                            return;
+                        }
+
+                        // Legacy path: reverse PTR lookup (DET -> FQDN), then forward TXT.
+                        // Sent as raw queries so we can read the AD (Authenticated Data) flag
+                        // the validating resolver sets.
                         Message ptrResponse = resolver.sendAsync(
                                 Message.newQuery(Record.newRecord(ptrName, Type.PTR, DClass.IN)))
                                 .toCompletableFuture().get();
@@ -356,12 +373,46 @@ public class AircraftObject {
         }
     }
 
+    // Rdata of the first DET-certificate record in the answer, or null
+    private static byte[] certRdata(Message response) {
+        if (response.getRcode() != Rcode.NOERROR)
+            return null;
+        for (RRset rrset : response.getSectionRRsets(Section.ANSWER)) {
+            if (rrset.getType() == Constants.DNS_RR_DET_CERT) {
+                return rrset.rrs().get(0).rdataToWireCanonical();
+            }
+        }
+        return null;
+    }
+
+    // Extract the 32-byte Ed25519 public key from the SubjectPublicKeyInfo inside the DET
+    // certificate rdata: OID 1.3.101.112 followed by a 33-byte BIT STRING (06 03 2B 65 70
+    // 03 21 00 <key>). The signature algorithm reuses the OID but with a 65-byte BIT STRING,
+    // so the pattern is unambiguous.
+    static byte[] extractEd25519SpkiKey(byte[] rdata) {
+        if (rdata == null)
+            return null;
+        final byte[] pattern = {0x06, 0x03, 0x2B, 0x65, 0x70, 0x03, 0x21, 0x00};
+        for (int i = 0; i + pattern.length + 32 <= rdata.length; i++) {
+            boolean match = true;
+            for (int j = 0; j < pattern.length; j++) {
+                if (rdata[i + j] != pattern[j]) {
+                    match = false;
+                    break;
+                }
+            }
+            if (match)
+                return Arrays.copyOfRange(rdata, i + pattern.length, i + pattern.length + 32);
+        }
+        return null;
+    }
+
     /**
      * Build the DNS resolver. When {@link Constants#DNSSEC_VALIDATION_ENABLED} is set, wrap the
-     * stub resolver in a dnsjava ValidatingResolver anchored on the lab trust anchors so answers
-     * are cryptographically validated (bogus answers come back as SERVFAIL). When disabled - or
-     * if the anchors fail to load - fall back to the plain stub resolver, so a DNSSEC problem can
-     * never block resolution entirely.
+     * stub resolver in a dnsjava ValidatingResolver anchored on the IANA root zone keys so
+     * answers are cryptographically validated (bogus answers come back as SERVFAIL). When
+     * disabled - or if the anchors fail to load - fall back to the plain stub resolver, so a
+     * DNSSEC problem can never block resolution entirely.
      */
     private Resolver buildDnsResolver() throws Exception {
         SimpleResolver base = new SimpleResolver(Constants.DNS_SERVER);
@@ -441,6 +492,19 @@ public class AircraftObject {
                     && resolver instanceof ValidatingResolver;
             String domain = buildReversedIPv6(hexOf(det));
             Name ptrName = Name.fromString(domain.endsWith(".") ? domain : domain + ".");
+
+            // Registry path: DET certificate at the reverse name
+            Message cert = resolver.sendAsync(
+                    Message.newQuery(Record.newRecord(ptrName,
+                            Constants.DNS_RR_DET_CERT, DClass.IN)))
+                    .toCompletableFuture().get();
+            if (!dnssecEnabled || isSecure(cert, true)) {
+                byte[] registryKey = extractEd25519SpkiKey(certRdata(cert));
+                if (registryKey != null)
+                    return registryKey;
+            }
+
+            // Legacy path: PTR -> FQDN -> TXT pubkey
             Message ptr = resolver.sendAsync(
                     Message.newQuery(Record.newRecord(ptrName, Type.PTR, DClass.IN)))
                     .toCompletableFuture().get();

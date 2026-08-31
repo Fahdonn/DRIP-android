@@ -26,22 +26,24 @@ public class Constants {
     public static final int MAX_MESSAGES_IN_PACK = 9;
     public static final int MAX_MESSAGE_PACK_SIZE = MAX_MESSAGE_SIZE * MAX_MESSAGES_IN_PACK;
 
-    // DNS Server is set to local IP address change it based on future developments
-    public static final String DNS_SERVER = "141.227.148.117";
+    // Public recursive resolver; DETs live in the public DNS tree (IANA-registered
+    // DRIP prefix), reverse under ip6.arpa
+    public static final String DNS_SERVER = "1.1.1.1";
 
     // Master switch for DNSSEC validation. When false, the app resolves without a validating
-    // resolver (legacy behaviour) so a DNSSEC/trust-anchor problem can never block lookups.
+    // resolver so a DNSSEC/trust-anchor problem can never block lookups.
     public static final boolean DNSSEC_VALIDATION_ENABLED = true;
 
-    // DNSSEC trust anchors (KSK/CSK, flag 257) for the lab, which is not chained to the global
-    // root. Two anchors are needed: the ORCHID apex for the reverse tree (DET -> PTR through
-    // RAA/HDA) and driplab.example for the forward tree (FQDN -> TXT public key). Update these
-    // if the corresponding zone keys are rolled (drip_provision.py prints them).
+    // IANA root zone trust anchors (KSK-2017 tag 20326 and KSK-2024 tag 38696, both live
+    // during the root rollover); validate the whole public tree. Source:
+    // https://data.iana.org/root-anchors/root-anchors.xml
     public static final String DNSSEC_TRUST_ANCHORS =
-        "3.0.0.1.0.0.2.ip6.arpa. IN DNSKEY 257 3 13 "
-            + "oTPUQVXacXfPFn6VUUU4JJhDGeH4WD3baZciF/cg4gSkOAgGcCKPU00AOzMwfD28iC/lgAphgCiyKQCXTLpwcw==\n"
-        + "driplab.example. IN DNSKEY 257 3 13 "
-            + "CuJrjHFldaJuwpret8jvWZip+sZXLawehSmsVYvrGasCaVYzGL26KYt+BQbh40eav26+NtrF4z9fU1Sqek0XWA==\n";
+        ". IN DS 20326 8 2 E06D44B80B8F1D39A95C0B0D7C65D08458E880409BBC683457104237C7F8EC8D\n"
+        + ". IN DS 38696 8 2 683D2D0ACB8C9B712A1948B27F741219298D0A450D612C483AF444A4C0FB2B16\n";
+
+    // draft-ietf-drip-registries: RR type carrying the DET endorsement certificate at the
+    // DET's ip6.arpa name; its Ed25519 SubjectPublicKeyInfo is the entity's HI
+    public static final int DNS_RR_DET_CERT = 67;
 
 /* The continued development of the relevant standards is reflected in the remote ID protocol
  * version number that is transmitted in the header of each drone ID message.
