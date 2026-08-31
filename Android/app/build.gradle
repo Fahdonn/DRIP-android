@@ -71,6 +71,8 @@ dependencies {
     implementation 'androidx.lifecycle:lifecycle-extensions:2.2.0'
     implementation 'org.bouncycastle:bcprov-jdk15to18:1.78'
     testImplementation 'junit:junit:4.13.2'
+    // Statically mocks android.util.Log: unit tests run against the stub android.jar
+    testImplementation 'org.mockito:mockito-core:5.14.2'
     androidTestImplementation 'androidx.test.ext:junit:1.2.1'
     androidTestImplementation 'androidx.test.espresso:espresso-core:3.6.1'
     // 3.6.0 ships the built-in DNSSEC validator (org.xbill.DNS.dnssec.ValidatingResolver),

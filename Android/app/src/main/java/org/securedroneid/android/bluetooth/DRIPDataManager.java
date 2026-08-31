@@ -118,11 +118,17 @@ public class DRIPDataManager {
             return;
         }
 
+        processPendingLinks(verifiedLink.childDET, verifiedLink.childHI, ac, auth);
+    }
+
+    // Verify pending links endorsed by the given DET/HI and process the ones that pass
+    private static void processPendingLinks(byte[] parentDET, byte[] parentHI,
+                                            AircraftObject ac, AuthenticationData auth) {
         Iterator<DRIPLinkObject> iterator = ac.pendingLinks.iterator();
         while (iterator.hasNext()) {
             DRIPLinkObject pendingLink = iterator.next();
-            if (Arrays.equals(pendingLink.parentDET, verifiedLink.childDET)) {
-                pendingLink.verifySignature(verifiedLink.childHI);
+            if (Arrays.equals(pendingLink.parentDET, parentDET)) {
+                pendingLink.verifySignature(parentHI);
                 if (pendingLink.isVerified) {
                     iterator.remove();
                     recursivelyProcessingLinks(pendingLink, ac, auth);
@@ -131,7 +137,9 @@ public class DRIPDataManager {
         }
     }
 
-    // ── handleLink avec logs ─────────────────────────────────────────────────────
+    // A Link is a Broadcast Endorsement (RFC 9575 section 4.2): the parent signs
+    // (VNB | VNA | childDET | childHI | parentDET) with the parent's key. The child
+    // DET is self-certifying via its embedded cSHAKE128 hash of the child HI.
     private static void handleLink(ByteBuffer linkData, AuthenticationData auth, AircraftObject ac) {
         Log.d(TAG, "  handleLink -> remaining bytes = " + linkData.remaining());
 
@@ -140,30 +148,36 @@ public class DRIPDataManager {
         Log.d(TAG, "  childDET = " + bytesToHex(dripLinkObject.childDET, 0, 16));
         Log.d(TAG, "  childHI  = " + bytesToHex(dripLinkObject.childHI,  0, 32));
 
-        // The Link is endorsed (signed) by the parent HDA, not self-signed. Fetch the HDA's
-        // DNSSEC-validated public key (async + cached) and verify the endorsement with it.
-        byte[] hdaKey = ac.getVerifiedHdaKey(dripLinkObject.parentDET);
-        if (hdaKey == null) {
-            Log.d(TAG, "HDA key not resolved yet - deferring Link verification");
-            return;
-        }
-
-        dripLinkObject.verifySignature(hdaKey);
-
-        if (!dripLinkObject.isVerified) {
-            Log.e(TAG, "Invalid Link signature - HDA endorsement did not verify");
-            return;
-        }
-        Log.i(TAG, "Valid HDA-endorsed Link signature");
-
         if (!verifyDETHashLocal(dripLinkObject.childDET, dripLinkObject.childHI)) {
-            Log.e(TAG, "Invalid DET hash - regenerate DET with cSHAKE128+HHIT");
+            Log.e(TAG, "Invalid DET hash - child DET does not match child HI");
             return;
         }
         Log.i(TAG, "Valid DET self-certification");
+        ac.knownHIs.put(bytesToHex(dripLinkObject.childDET, 0, DET_SIZE),
+                dripLinkObject.childHI);
 
-        ac.setPublicKey(dripLinkObject.childHI);
-        recursivelyProcessingLinks(dripLinkObject, ac, auth);
+        // Prefer the DNSSEC-validated parent key (async + cached); fall back to a parent HI
+        // learned from the broadcast endorsement chain so verification also works offline.
+        byte[] parentHI = ac.getVerifiedHdaKey(dripLinkObject.parentDET);
+        if (parentHI == null)
+            parentHI = ac.knownHIs.get(bytesToHex(dripLinkObject.parentDET, 0, DET_SIZE));
+
+        if (parentHI == null) {
+            Log.d(TAG, "Parent HI not yet known - link kept pending");
+            ac.pendingLinks.add(dripLinkObject);
+        } else {
+            dripLinkObject.verifySignature(parentHI);
+            if (dripLinkObject.isVerified) {
+                Log.i(TAG, "Valid parent-endorsed Link signature");
+                recursivelyProcessingLinks(dripLinkObject, ac, auth);
+            } else {
+                Log.e(TAG, "Invalid Link signature - endorsement not signed by parent key");
+            }
+        }
+
+        // The newly learned child HI may unblock pending links whose parent is this child,
+        // independently of whether this link's own endorsement is verified yet
+        processPendingLinks(dripLinkObject.childDET, dripLinkObject.childHI, ac, auth);
     }
 
     // verifyDETHashLocal - RFC 9374 Section 3.5.2 ORCHID for HHITs:
