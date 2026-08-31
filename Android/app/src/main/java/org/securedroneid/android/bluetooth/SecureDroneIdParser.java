@@ -508,7 +508,15 @@ public class SecureDroneIdParser {
 
         }
         Message<Payload> message = new Message<>(header, payloadObj, timestamp, msgCounter);
-        message.hash = Util.hash(entireMessage);
+        if (header.type == Type.MESSAGE_PACK && payloadObj != null) {
+            // RFC 9575 section 4.4.3.2: on extended transports the manifest hash covers the
+            // whole Message Pack (header + packed messages), excluding the message counter
+            MessagePack mp = (MessagePack) payloadObj;
+            message.hash = Util.hash(Arrays.copyOfRange(payload, offset,
+                    offset + 3 + mp.messageSize * mp.messagesInPack));
+        } else {
+            message.hash = Util.hash(entireMessage);
+        }
         logMessageEntry.setMsgVersion(message.header.version);
         if (header.type != Type.MESSAGE_PACK)
             logMessageEntry.add(message);

@@ -19,6 +19,7 @@ import org.securedroneid.android.data.Manifest;
 import org.securedroneid.android.data.OperatorIdData;
 import org.securedroneid.android.data.SelfIdData;
 import org.securedroneid.android.data.SystemData;
+import org.securedroneid.android.data.Util;
 import org.securedroneid.android.data.Wrapper;
 
 import java.nio.ByteBuffer;
@@ -335,63 +336,29 @@ public class DRIPDataManager {
             byte[] dripLinkHash = new byte[HASH_SIZE];
             manifestData.get(dripLinkHash);
 
+            // RFC 9575 section 4.4.3.2: on extended transports the Link hash covers the
+            // Message Pack that carried the Link's authentication pages
+            String dripLinkHex = Util.hex(dripLinkHash);
+            if (!ac.packHashes.containsKey(dripLinkHex)) {
+                Log.e(TAG, "Manifest DRIP Link hash " + dripLinkHex
+                        + " matches no received Message Pack");
+                return;
+            }
+
             ArrayList<SecureDroneIdParser.Type> messageTypes = new ArrayList<>();
             for (int i = 0; i < hashCount; i++) {
                 byte[] messageHash = new byte[HASH_SIZE];
                 manifestData.get(messageHash);
 
-                Identification identification1 = ac.identification1.getValue();
-                if (identification1 != null && !identification1.isVerified()) {
-                    if (Arrays.equals(identification1.getHash(), messageHash)) {
-                        identification1.setVerified(true);
-                        ac.identification1.postValue(identification1);
-                        messageTypes.add(SecureDroneIdParser.Type.BASIC_ID);
-                    }
-                }
-
-                Identification identification2 = ac.identification2.getValue();
-                if (identification2 != null && !identification2.isVerified()) {
-                    if (Arrays.equals(identification2.getHash(), messageHash)) {
-                        identification2.setVerified(true);
-                        ac.identification2.postValue(identification2);
-                        messageTypes.add(SecureDroneIdParser.Type.BASIC_ID);
-                    }
-                }
-
-                LocationData location = ac.location.getValue();
-                if (location != null && !location.isVerified()) {
-                    if (Arrays.equals(location.getHash(), messageHash)) {
-                        location.setVerified(true);
-                        ac.location.postValue(location);
-                        messageTypes.add(SecureDroneIdParser.Type.LOCATION);
-                    }
-                }
-
-                SelfIdData selfid = ac.selfid.getValue();
-                if (selfid != null && !selfid.isVerified()) {
-                    if (Arrays.equals(selfid.getHash(), messageHash)) {
-                        selfid.setVerified(true);
-                        ac.selfid.postValue(selfid);
-                        messageTypes.add(SecureDroneIdParser.Type.SELFID);
-                    }
-                }
-
-                SystemData system = ac.system.getValue();
-                if (system != null && !system.isVerified()) {
-                    if (Arrays.equals(system.getHash(), messageHash)) {
-                        system.setVerified(true);
-                        ac.system.postValue(system);
-                        messageTypes.add(SecureDroneIdParser.Type.SYSTEM);
-                    }
-                }
-
-                OperatorIdData operatorid = ac.operatorid.getValue();
-                if (operatorid != null && !operatorid.isVerified()) {
-                    if (Arrays.equals(operatorid.getHash(), messageHash)) {
-                        operatorid.setVerified(true);
-                        ac.operatorid.postValue(operatorid);
-                        messageTypes.add(SecureDroneIdParser.Type.OPERATOR_ID);
-                    }
+                // On extended transports the manifest references the hash of a whole
+                // Message Pack (RFC 9575 section 4.4.3.2); expand it to the hashes of
+                // the messages it carried
+                byte[][] subHashes = ac.packHashes.get(Util.hex(messageHash));
+                if (subHashes != null) {
+                    for (byte[] subHash : subHashes)
+                        matchMessageHash(ac, subHash, messageTypes);
+                } else {
+                    matchMessageHash(ac, messageHash, messageTypes);
                 }
             }
 
@@ -400,6 +367,64 @@ public class DRIPDataManager {
             manifest.setTimestamp(auth.getTimestamp());
             manifest.setMsgCounter(auth.getMsgCounter());
             ac.manifest.postValue(manifest);
+        }
+    }
+
+    // Mark the stored message whose hash equals messageHash as verified by the manifest
+    private static void matchMessageHash(AircraftObject ac, byte[] messageHash,
+                                         ArrayList<SecureDroneIdParser.Type> messageTypes) {
+        Identification identification1 = ac.identification1.getValue();
+        if (identification1 != null && !identification1.isVerified()) {
+            if (Arrays.equals(identification1.getHash(), messageHash)) {
+                identification1.setVerified(true);
+                ac.identification1.postValue(identification1);
+                messageTypes.add(SecureDroneIdParser.Type.BASIC_ID);
+            }
+        }
+
+        Identification identification2 = ac.identification2.getValue();
+        if (identification2 != null && !identification2.isVerified()) {
+            if (Arrays.equals(identification2.getHash(), messageHash)) {
+                identification2.setVerified(true);
+                ac.identification2.postValue(identification2);
+                messageTypes.add(SecureDroneIdParser.Type.BASIC_ID);
+            }
+        }
+
+        LocationData location = ac.location.getValue();
+        if (location != null && !location.isVerified()) {
+            if (Arrays.equals(location.getHash(), messageHash)) {
+                location.setVerified(true);
+                ac.location.postValue(location);
+                messageTypes.add(SecureDroneIdParser.Type.LOCATION);
+            }
+        }
+
+        SelfIdData selfid = ac.selfid.getValue();
+        if (selfid != null && !selfid.isVerified()) {
+            if (Arrays.equals(selfid.getHash(), messageHash)) {
+                selfid.setVerified(true);
+                ac.selfid.postValue(selfid);
+                messageTypes.add(SecureDroneIdParser.Type.SELFID);
+            }
+        }
+
+        SystemData system = ac.system.getValue();
+        if (system != null && !system.isVerified()) {
+            if (Arrays.equals(system.getHash(), messageHash)) {
+                system.setVerified(true);
+                ac.system.postValue(system);
+                messageTypes.add(SecureDroneIdParser.Type.SYSTEM);
+            }
+        }
+
+        OperatorIdData operatorid = ac.operatorid.getValue();
+        if (operatorid != null && !operatorid.isVerified()) {
+            if (Arrays.equals(operatorid.getHash(), messageHash)) {
+                operatorid.setVerified(true);
+                ac.operatorid.postValue(operatorid);
+                messageTypes.add(SecureDroneIdParser.Type.OPERATOR_ID);
+            }
         }
     }
 
