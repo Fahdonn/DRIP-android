@@ -76,6 +76,9 @@ public class Constants {
     public static final byte HHIT_SUITE_ID = 0x05;
     public static final int HHIT_SUITE_ID_OFFSET = 7;
 
+    // RFC 9374 section 4: Specific Session ID sub-type for IETF DRIP DETs
+    public static final byte SSI_TYPE_IETF_DET = 0x01;
+
     public static int TIMESTAMP_SIZE = 4;
     public static int SIGNATURE_SIZE = 64;
     public static int TIMESTAMP_OFFSET = 1546300800;

@@ -515,18 +515,25 @@ public class SecureDroneIdParser {
         return message;
     }
 
-    private static BasicId parseBasicId(ByteBuffer byteBuffer) {
+    static BasicId parseBasicId(ByteBuffer byteBuffer) {
         BasicId basicId = new BasicId();
 
         int type = byteBuffer.get();
         basicId.idType = (type & 0xF0) >> 4;
         basicId.uaType = type & 0x0F;
         if (basicId.idType == Identification.IdTypeEnum.Specific_Session_ID.ordinal()) {
+            // RFC 9374 section 4: the 20-byte UAS ID field is
+            // [SSI Type (1)] [DET (16)] [padding (3)]. SSI Type 1 = IETF DET.
+            // Raw 16-byte DETs (no SSI Type byte) are accepted for legacy transmitters.
+            byte[] field = new byte[Constants.MAX_ID_BYTE_SIZE];
+            byteBuffer.get(field);
             basicId.uasId = new byte[Constants.DET_SIZE];
+            int offset = field[0] == Constants.SSI_TYPE_IETF_DET ? 1 : 0;
+            System.arraycopy(field, offset, basicId.uasId, 0, Constants.DET_SIZE);
         } else {
             basicId.uasId = new byte[Constants.MAX_ID_BYTE_SIZE];
+            byteBuffer.get(basicId.uasId);
         }
-        byteBuffer.get(basicId.uasId);
         return basicId;
     }
 
