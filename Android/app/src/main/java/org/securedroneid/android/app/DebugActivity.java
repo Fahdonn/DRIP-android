@@ -209,7 +209,7 @@ public class DebugActivity extends AppCompatActivity {
 
     private File getLoggerFileDir(String name) {
         File file = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), "SecureDroneID");
-        if (!file.mkdirs()) {
+        if (!file.mkdirs() && !file.isDirectory()) {
             file = getExternalFilesDir(null);
         }
         String pattern = "yyyy-MM-dd_HH-mm-ss.SSS";
