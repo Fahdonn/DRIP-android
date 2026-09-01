@@ -64,10 +64,17 @@ public class Util {
     }
 
     public static byte[] hash(byte[] message) {
-        CSHAKEDigest digest = new CSHAKEDigest(128, null, Constants.CONTEXT_ID);
+        CSHAKEDigest digest = new CSHAKEDigest(128, null, Constants.MANIFEST_HASH_CUSTOM);
         byte[] output = new byte[8];
         digest.update(message, 0, message.length);
         digest.doOutput(output, 0, 8);
         return output;
+    }
+
+    public static String hex(byte[] bytes) {
+        StringBuilder sb = new StringBuilder(bytes.length * 2);
+        for (byte b : bytes)
+            sb.append(String.format("%02x", b));
+        return sb.toString();
     }
 }

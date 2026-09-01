@@ -68,6 +68,15 @@ public class AircraftObject {
     private final long macAddress;
     private byte[] publicKey;
 
+    // Hashes of recently received Message Packs (hex) mapped to their constituent
+    // 25-byte message hashes; manifests on extended transports reference the pack hash
+    // (RFC 9575 section 4.4.3.2). Bounded FIFO.
+    public final Map<String, byte[][]> packHashes = new java.util.LinkedHashMap<String, byte[][]>() {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, byte[][]> eldest) {
+            return size() > 32;
+        }
+    };
     public AircraftObject(long macAddress) {
         this.macAddress = macAddress;
     }

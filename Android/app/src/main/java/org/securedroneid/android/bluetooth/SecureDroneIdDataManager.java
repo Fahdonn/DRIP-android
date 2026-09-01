@@ -20,6 +20,7 @@ import org.securedroneid.android.data.LocationData;
 import org.securedroneid.android.data.SelfIdData;
 import org.securedroneid.android.data.SystemData;
 import org.securedroneid.android.data.OperatorIdData;
+import org.securedroneid.android.data.Util;
 import org.securedroneid.android.log.LogMessageEntry;
 
 import java.util.Arrays;
@@ -327,6 +328,7 @@ public class SecureDroneIdDataManager {
             raw.messagesInPack > Constants.MAX_MESSAGES_IN_PACK)
             return;
 
+        byte[][] subHashes = new byte[raw.messagesInPack][];
         for (int i = 0; i < raw.messagesInPack; i++) {
             int offset = i*raw.messageSize;
             byte[] data = Arrays.copyOfRange(raw.messages, offset, offset + raw.messageSize);
@@ -335,7 +337,10 @@ public class SecureDroneIdDataManager {
             if (subMessage == null)
                 return;
 
+            subHashes[i] = subMessage.hash;
             handleMessages(ac, subMessage);
         }
+        // A manifest referencing this pack's hash verifies all of its messages
+        ac.packHashes.put(Util.hex(message.hash), subHashes);
     }
 }

@@ -76,6 +76,11 @@ public class Constants {
     public static final byte HHIT_SUITE_ID = 0x05;
     public static final int HHIT_SUITE_ID_OFFSET = 7;
 
+    // RFC 9575 section 4.4.3: manifest/message hashes are
+    // cSHAKE128(input, 64, "", "Remote ID Auth Hash")
+    public static final byte[] MANIFEST_HASH_CUSTOM =
+            "Remote ID Auth Hash".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+
     public static int TIMESTAMP_SIZE = 4;
     public static int SIGNATURE_SIZE = 64;
     public static int TIMESTAMP_OFFSET = 1546300800;
