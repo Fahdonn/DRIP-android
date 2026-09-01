@@ -101,6 +101,10 @@ public class AircraftObject {
     // drone's Link chain and Manifest verification could bleed into another's. Owned here and
     // accessed from DRIPDataManager via the AircraftObject passed to each handler.
     public final Set<DRIPLinkObject> pendingLinks = new HashSet<>();
+    // HIs learned from received Links (hex DET -> HI); each entry is self-certified
+    // against its DET hash before insertion. Enables offline endorsement-chain
+    // verification when the DNSSEC path is unavailable.
+    public final Map<String, byte[]> knownHIs = new HashMap<>();
     public final Map<String, byte[]> manifestHashes = new HashMap<>();
     public boolean manifestVerified = false;
 
