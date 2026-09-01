@@ -223,13 +223,19 @@ public class DRIPDataManager {
         }
     }
 
+    // UA-Signed Evidence Structure (RFC 9575 section 4.1):
+    // [VNB (4)] [VNA (4)] [Evidence] [UA DET (16)] [UA Signature (64)]
+    // The signature covers everything before it.
     private static void handleEndorsementStructure(ByteBuffer endorsementStructureData, SAMType type, AircraftObject ac, AuthenticationData auth, SecureDroneIdDataManager dataManager) {
         int messageSize = endorsementStructureData.remaining() - SIGNATURE_SIZE;
+        if (messageSize < 2 * Constants.TIMESTAMP_SIZE + DET_SIZE) {
+            Log.e(TAG, "Endorsement structure too short: " + messageSize);
+            return;
+        }
         ByteBuffer sliceBuffer = endorsementStructureData.slice();
         sliceBuffer.limit(messageSize);
         byte[] entire_message = new byte[messageSize];
         sliceBuffer.get(entire_message);
-        endorsementStructureData.position(endorsementStructureData.position() + messageSize);
 
         int VNB = endorsementStructureData.getInt();
         int VNA = endorsementStructureData.getInt();
@@ -239,7 +245,7 @@ public class DRIPDataManager {
             return;
         }
 
-        int evidenceSize = endorsementStructureData.remaining() - SIGNATURE_SIZE - DET_SIZE;
+        int evidenceSize = messageSize - 2 * Constants.TIMESTAMP_SIZE - DET_SIZE;
         ByteBuffer evidence = endorsementStructureData.slice();
         evidence.order(ByteOrder.LITTLE_ENDIAN).limit(evidenceSize);
         endorsementStructureData.position(endorsementStructureData.position() + evidenceSize);
@@ -264,10 +270,10 @@ public class DRIPDataManager {
 
         switch (type) {
             case Wrapper:
-                handleWrapper(ByteBuffer.wrap(entire_message), auth, dataManager, ac);
+                handleWrapper(evidence, auth, dataManager, ac);
                 break;
             case Manifest:
-                handleManifest(ByteBuffer.wrap(entire_message), auth, ac);
+                handleManifest(evidence, auth, ac);
                 break;
             default:
         }
